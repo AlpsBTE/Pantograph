@@ -1,0 +1,32 @@
+// Settings shared by all subprojects. Each subproject applies its own plugins.
+subprojects {
+	group = rootProject.maven_group
+	version = rootProject.mod_version
+
+	plugins.withType(JavaPlugin).configureEach {
+		java {
+			toolchain {
+				languageVersion = JavaLanguageVersion.of(25)
+			}
+		}
+
+		tasks.withType(JavaCompile).configureEach {
+			it.options.release = 25
+			it.options.encoding = 'UTF-8'
+		}
+
+		repositories {
+			mavenCentral()
+		}
+
+		dependencies {
+			testImplementation platform("org.junit:junit-bom:${rootProject.junit_version}")
+			testImplementation 'org.junit.jupiter:junit-jupiter'
+			testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+		}
+
+		tasks.withType(Test).configureEach {
+			useJUnitPlatform()
+		}
+	}
+}

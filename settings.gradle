@@ -1,0 +1,19 @@
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'pantograph'
+
+// Wire format shared by the mod and the plugin (plain Java, no Minecraft classes).
+include 'protocol'
+// The Fabric client mod.
+include 'mod'
+// The Paper server plugin.
+include 'plugin'

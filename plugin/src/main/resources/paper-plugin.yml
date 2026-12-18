@@ -1,0 +1,24 @@
+name: Pantograph
+version: '${version}'
+main: com.alpsbte.pantograph.plugin.PantographPlugin
+api-version: '26.3'
+description: Server side of the Pantograph mod. Tells the mod the TerraPlusMinus settings of each world, shares player positions and sets WorldEdit selections from the map.
+authors:
+  - Alps BTE
+website: https://github.com/AlpsBTE/Pantograph
+dependencies:
+  server:
+    # Optional: without it every world is reported as having no real-world position.
+    Terraplusminus:
+      load: BEFORE
+      required: false
+      join-classpath: false
+    # Optional: setting WorldEdit selections from the map. FastAsyncWorldEdit implements the WorldEdit API.
+    WorldEdit:
+      load: BEFORE
+      required: false
+      join-classpath: true
+    FastAsyncWorldEdit:
+      load: BEFORE
+      required: false
+      join-classpath: true

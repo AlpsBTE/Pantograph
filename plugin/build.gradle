@@ -1,0 +1,48 @@
+plugins {
+	id 'java'
+}
+
+// The jar bundles the protocol classes, so the protocol project has to be configured first.
+evaluationDependsOn(':protocol')
+
+base {
+	archivesName = 'pantograph-plugin'
+}
+
+repositories {
+	maven {
+		name = 'PaperMC'
+		url = 'https://repo.papermc.io/repository/maven-public/'
+	}
+	maven {
+		name = 'EngineHub'
+		url = 'https://maven.enginehub.org/repo/'
+	}
+}
+
+dependencies {
+	compileOnly "io.papermc.paper:paper-api:${rootProject.paper_api_version}"
+	testImplementation "io.papermc.paper:paper-api:${rootProject.paper_api_version}"
+
+	// Optional at runtime: sets WorldEdit selections (works with FastAsyncWorldEdit, which implements the same API).
+	// Only the API classes are needed to compile.
+	compileOnly("com.sk89q.worldedit:worldedit-core:${rootProject.worldedit_version}") { transitive = false }
+	compileOnly("com.sk89q.worldedit:worldedit-bukkit:${rootProject.worldedit_version}") { transitive = false }
+
+	// Wire format of the channel, shared with the mod. Its classes go into the plugin jar.
+	implementation project(':protocol')
+}
+
+processResources {
+	def props = [version: project.version]
+	inputs.properties props
+
+	filesMatching('paper-plugin.yml') {
+		expand props
+	}
+}
+
+jar {
+	from(rootProject.file('LICENSE'))
+	from(project(':protocol').sourceSets.main.output)
+}

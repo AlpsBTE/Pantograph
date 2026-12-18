@@ -1,0 +1,21 @@
+# Pantograph server plugin. The real-world settings of each world come from TerraPlusMinus' config.
+
+player-positions:
+  # Send players with the Pantograph mod the positions of the other players on this server, for their map.
+  # Only players in TerraPlusMinus worlds, only players the viewer can see (vanished players are left out),
+  # no spectators. Clients only receive them while they have players turned on in the mod.
+  enabled: true
+  # How often, in ticks (20 = once per second).
+  interval-ticks: 20
+
+selection:
+  # Show players with the mod their WorldEdit selection on the map, and let them set it (pos1/pos2) from the map: on
+  # the ground of the clicked spot, as if they had used /tpll there and clicked the block under their feet with the
+  # wand, without teleporting. Needs WorldEdit or FastAsyncWorldEdit. Setting positions needs WorldEdit's
+  # worldedit.selection.pos permission.
+  enabled: true
+  # How often, in ticks, selections are checked for changes (only of players who show them on their map).
+  interval-ticks: 10
+  # Selecting a spot whose chunk isn't generated yet generates it. Players need this permission for that.
+  # Default: TerraPlusMinus' permission for /tpll into ungenerated chunks (part of t+-.tpll). Empty: anyone may.
+  generate-chunks-permission: t+-.tpll.ungenerated-chunks

@@ -1,0 +1,54 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+// The jar bundles the protocol classes, so the protocol project has to be configured first.
+evaluationDependsOn(':protocol')
+
+base {
+	archivesName = 'pantograph'
+}
+
+loom {
+	runs {
+		// Client-only mod: no server run config.
+		remove server
+		client {
+			runDir 'run'
+		}
+	}
+}
+
+fabricApi {
+	// Client game test in src/gametest: opens the map in a real client (./gradlew runClientGameTest).
+	configureTests {
+		createSourceSet = true
+		modId = 'pantograph-gametest'
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Wire format of the server channel, shared with the plugin. Its classes go into the mod jar.
+	implementation project(':protocol')
+}
+
+processResources {
+	def props = [version: project.version]
+	inputs.properties props
+
+	filesMatching('fabric.mod.json') {
+		expand props
+	}
+}
+
+jar {
+	from(rootProject.file('LICENSE'), rootProject.file('THIRD_PARTY_NOTICES.md'))
+	from(project(':protocol').sourceSets.main.output)
+}

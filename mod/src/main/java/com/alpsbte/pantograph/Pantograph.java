@@ -1,0 +1,181 @@
+package com.alpsbte.pantograph;
+
+import com.alpsbte.pantograph.command.PantographCommand;
+import com.alpsbte.pantograph.config.PantographConfig;
+import com.alpsbte.pantograph.location.ProjectionContext;
+import com.alpsbte.pantograph.map.MapScreen;
+import com.alpsbte.pantograph.minimap.Minimap;
+import com.alpsbte.pantograph.server.ServerChannel;
+import com.alpsbte.pantograph.tiles.MapLayer;
+import com.alpsbte.pantograph.tiles.MapLayers;
+import com.alpsbte.pantograph.tiles.TileDiskCache;
+import com.alpsbte.pantograph.tiles.TileSource;
+import com.alpsbte.pantograph.tiles.TileTextures;
+import com.mojang.blaze3d.platform.InputConstants;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Entry point: config, the map key, connection events and {@code /pantograph}. */
+public final class Pantograph implements ClientModInitializer {
+
+	public static final String MOD_ID = "pantograph";
+	public static final Logger LOGGER = LoggerFactory.getLogger("Pantograph");
+
+	private static final String VERSION = versionOf(MOD_ID);
+	private static final String SOURCES_URL = "https://github.com/AlpsBTE/Pantograph";
+
+	private static KeyMapping openMapKey;
+	private static KeyMapping toggleMinimapKey;
+	private static PantographConfig config;
+	private static MapLayers layers;
+	/**
+	 * Tile textures per layer id, created when a layer is first drawn. Only the selected layer and its
+	 * fallback are kept; all are closed on disconnect and config reload.
+	 */
+	private static final Map<String, TileTextures> tiles = new HashMap<>();
+
+	@Override
+	public void onInitializeClient() {
+		config = PantographConfig.load(configFile());
+		layers = MapLayers.from(config);
+
+		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
+		openMapKey = KeyMappingHelper.registerKeyMapping(
+				new KeyMapping("key.pantograph.open_map", InputConstants.Type.KEYBOARD, InputConstants.KEY_N, category));
+		toggleMinimapKey = KeyMappingHelper.registerKeyMapping(
+				new KeyMapping("key.pantograph.toggle_minimap", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), category));
+
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			while (openMapKey.consumeClick()) {
+				if (client.player != null && client.gui.screen() == null) {
+					openMap(client);
+				}
+			}
+			while (toggleMinimapKey.consumeClick()) {
+				config.minimap.enabled = !config.minimap.enabled;
+				saveConfig();
+			}
+		});
+
+		// Projection defaults per connection, and the server plugin's settings when it has one.
+		ServerChannel.register();
+		ClientPlayConnectionEvents.DISCONNECT.register((listener, client) -> client.execute(() -> {
+			ProjectionContext.reset();
+			closeTiles();
+		}));
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> closeTiles());
+
+		// Under the chat, so chat messages stay readable over the minimap.
+		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Minimap.ID, new Minimap());
+
+		ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) -> PantographCommand.register(dispatcher));
+
+		LOGGER.info("Pantograph {} loaded, map layer {}", VERSION, layer().id());
+	}
+
+	public static KeyMapping openMapKey() {
+		return openMapKey;
+	}
+
+	public static PantographConfig config() {
+		return config;
+	}
+
+	public static String version() {
+		return VERSION;
+	}
+
+	public static void saveConfig() {
+		config.save(configFile());
+	}
+
+	public static MapLayers layers() {
+		return layers;
+	}
+
+	/** The selected map layer. */
+	public static MapLayer layer() {
+		return layers.get(config.layer);
+	}
+
+	/** Selects a map layer and saves the choice. Frees the textures of layers no longer shown. */
+	public static void selectLayer(MapLayer layer) {
+		if (layer.id().equals(config.layer)) {
+			return;
+		}
+		config.layer = layer.id();
+		saveConfig();
+		MapLayer fallback = layers.fallbackOf(layer);
+		tiles.entrySet().removeIf(entry -> {
+			boolean keep = entry.getKey().equals(layer.id()) || (fallback != null && entry.getKey().equals(fallback.id()));
+			if (!keep) {
+				entry.getValue().close();
+			}
+			return !keep;
+		});
+	}
+
+	/** The tile textures of the selected layer if the map was opened in this session, else null. */
+	public static TileTextures tilesIfLoaded() {
+		return tiles.get(layer().id());
+	}
+
+	/** The tile textures of a layer, created on first use. */
+	public static TileTextures tiles(MapLayer layer) {
+		return tiles.computeIfAbsent(layer.id(), id -> {
+			TileSource source = layer.source();
+			Path cacheDir = FabricLoader.getInstance().getGameDir().resolve("cache").resolve(MOD_ID).resolve("tiles").resolve(source.id());
+			return new TileTextures(source, new TileDiskCache(cacheDir), config.downloads.maxConcurrentDownloads, userAgent(),
+					config.map.maxLoadedTiles);
+		});
+	}
+
+	public static void openMap(Minecraft client) {
+		client.gui.setScreen(new MapScreen(config.map.defaultZoom, config.map.maxZoom));
+	}
+
+	/** Reads the config file again and re-resolves the projection for the current server. */
+	public static void reloadConfig(Minecraft client) {
+		config = PantographConfig.load(configFile());
+		layers = MapLayers.from(config);
+		closeTiles();
+		if (client.getConnection() != null) {
+			ProjectionContext.resolve(client, config);
+		}
+	}
+
+	private static void closeTiles() {
+		tiles.values().forEach(TileTextures::close);
+		tiles.clear();
+	}
+
+	/** Identifies the application, as the OSM tile usage policy requires. */
+	private static String userAgent() {
+		return "Pantograph/" + VERSION + " (+" + SOURCES_URL + ") Minecraft/" + versionOf("minecraft");
+	}
+
+	private static Path configFile() {
+		return FabricLoader.getInstance().getConfigDir().resolve(MOD_ID + ".json");
+	}
+
+	private static String versionOf(String modId) {
+		return FabricLoader.getInstance().getModContainer(modId)
+				.map(container -> container.getMetadata().getVersion().getFriendlyString())
+				.orElse("unknown");
+	}
+}

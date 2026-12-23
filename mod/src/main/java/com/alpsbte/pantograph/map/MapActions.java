@@ -5,19 +5,26 @@ import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.protocol.PantographProtocol;
 import com.alpsbte.pantograph.server.ServerChannel;
+import com.mojang.blaze3d.Blaze3D;
+import java.net.URI;
 import java.util.Locale;
+import java.util.function.Consumer;
 import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 
 /**
- * The actions for a spot on the map: teleporting there and setting a WorldEdit selection corner there. Shared by the map's right-click menu and the browser extension, so both offer the same and explain
+ * The actions for a spot on the map: teleporting there, setting a WorldEdit selection corner there and opening it
+ * in a map site. Shared by the map's right-click menu and the browser extension, so both offer the same and explain
  * the same when they can't. Render thread only.
  */
 public final class MapActions {
 
 	private static final String TPLL = "tpll";
+
+	/** Opens a page in the system's browser. The game test puts a stand-in here, so no browser opens. */
+	public static Consumer<URI> browser = Blaze3D::openUri;
 
 	private MapActions() {}
 
@@ -81,5 +88,10 @@ public final class MapActions {
 			return Component.translatable("pantograph.menu.select.outside_projection");
 		}
 		return null;
+	}
+
+	/** Opens the spot in a map site, in the system's browser. */
+	public static void openIn(ExternalMap site, GeoPos target) {
+		browser.accept(site.uri(target));
 	}
 }

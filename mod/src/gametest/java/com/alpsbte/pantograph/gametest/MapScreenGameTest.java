@@ -3,14 +3,19 @@ package com.alpsbte.pantograph.gametest;
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.location.ProjectionContext;
+import com.alpsbte.pantograph.map.ExternalMap;
+import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.map.MapScreen;
 import com.alpsbte.pantograph.map.MapView;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.tiles.MapLayers;
 import com.alpsbte.pantograph.tiles.TileKey;
 import com.alpsbte.pantograph.tiles.TileTextures;
+import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.net.URI;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -116,9 +121,9 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 			context.waitTicks(5);
 			context.takeScreenshot("pantograph-context-menu");
-			// First entry: below the header (font height + 2 * 4 padding), 14 high.
-			int lineHeight = context.computeOnClient(client -> client.font.lineHeight);
-			context.getInput().setCursorPos((clickX + 10) * scale, (clickY + lineHeight + 8 + 7) * scale);
+			// The menu opens upwards where it doesn't fit below the click.
+			double[] teleportEntry = context.computeOnClient(client -> ((MapScreen) client.gui.screen()).contextMenuEntry("pantograph.menu.teleport"));
+			context.getInput().setCursorPos(teleportEntry[0] * scale, teleportEntry[1] * scale);
 			context.waitTicks(2);
 			context.takeScreenshot("pantograph-context-menu-hover");
 			FakeTpll.lastTarget = null;
@@ -134,6 +139,36 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			assertNear("position after teleport", target, arrived, 1e-5);
 			Pantograph.LOGGER.info("Game test: teleported to {}", arrived.format());
 			context.takeScreenshot("pantograph-teleported");
+
+			// Right-click again, hover "Open in…", then Google Maps in its submenu.
+			context.getInput().setCursorPos(clickX * scale, clickY * scale);
+			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
+			context.waitTicks(3);
+			GeoPos spot = context.computeOnClient(client -> ((MapScreen) client.gui.screen()).contextMenuTarget());
+			double[] openIn = context.computeOnClient(client -> ((MapScreen) client.gui.screen()).contextMenuEntry("pantograph.menu.open_in"));
+			context.getInput().setCursorPos(openIn[0] * scale, openIn[1] * scale);
+			String googleMapsLabel = ExternalMap.GOOGLE_MAPS.translationKey();
+			context.waitFor(client -> ((MapScreen) client.gui.screen()).contextMenuEntry(googleMapsLabel) != null, 20);
+			double[] googleMaps = context.computeOnClient(client -> ((MapScreen) client.gui.screen()).contextMenuEntry(googleMapsLabel));
+			context.getInput().setCursorPos(googleMaps[0] * scale, googleMaps[1] * scale);
+			context.waitTicks(2);
+			context.takeScreenshot("pantograph-open-in");
+			AtomicReference<URI> opened = new AtomicReference<>();
+			context.runOnClient(client -> MapActions.browser = opened::set);
+			try {
+				context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+				context.waitFor(client -> opened.get() != null, 20);
+			} finally {
+				context.runOnClient(client -> MapActions.browser = Blaze3D::openUri);
+			}
+			String expected = ExternalMap.GOOGLE_MAPS.uri(spot).toString();
+			if (!opened.get().toString().equals(expected)) {
+				throw new AssertionError("Open in Google Maps opened " + opened.get() + ", expected " + expected);
+			}
+			if (context.computeOnClient(client -> ((MapScreen) client.gui.screen()).contextMenuTarget()) != null) {
+				throw new AssertionError("The menu stayed open after opening a site");
+			}
+			Pantograph.LOGGER.info("Game test: opened {}", opened.get());
 
 			// Sidebar: switch layers. Rows of the layer section: below the toggle row (4 + 20 + 4), the
 			// sidebar border (1) and the section header (18), with 3 padding; 24 high each.

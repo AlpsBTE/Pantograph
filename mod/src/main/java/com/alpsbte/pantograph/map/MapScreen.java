@@ -270,7 +270,8 @@ public final class MapScreen extends Screen {
 		}
 		// Under the button.
 		this.contextMenu = new MapContextMenu(this.font, Component.translatable("pantograph.map.selection_type"), entries,
-				this.topLeftX(1), PADDING + BUTTON_SIZE + BUTTON_GAP, this.width, this.height);
+				this.selectionTypeButton.getX(), PADDING + BUTTON_SIZE + BUTTON_GAP, this.width, this.height);
+		this.contextMenu.anchoredTo(this.selectionTypeButton);
 	}
 
 	/** Adds the button's keyboard shortcut to its tooltip, in grey brackets after its name. */
@@ -305,6 +306,19 @@ public final class MapScreen extends Screen {
 	@Override
 	public void removed() {
 		lastZoom = this.view.zoom();
+	}
+
+	/**
+	 * Where the open right-click menu's entry with this label is (a translation key, or the text of an entry without
+	 * one), in its submenu too, in GUI units ({x, y}); null if none. For the game tests.
+	 */
+	public double[] contextMenuEntry(String label) {
+		return this.contextMenu == null ? null : this.contextMenu.entryCenter(label);
+	}
+
+	/** The spot the open right-click menu is for, or null. For the game test. */
+	public GeoPos contextMenuTarget() {
+		return this.contextMenu == null ? null : this.contextMenu.target();
 	}
 
 	/** Where a real-world position is on this screen, in GUI units: {x, y}. */
@@ -593,15 +607,19 @@ public final class MapScreen extends Screen {
 		if (this.contextMenu != null) {
 			MapContextMenu menu = this.contextMenu;
 			if (menu.contains(event.x(), event.y())) {
-				MapContextMenu.Entry entry = menu.entryAt(event.x(), event.y());
-				if (entry != null && entry.enabled() && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+				Runnable action = event.button() == InputConstants.MOUSE_BUTTON_LEFT ? menu.click(event.x(), event.y()) : null;
+				if (action != null) {
 					this.contextMenu = null;
-					entry.action().run();
+					action.run();
 				}
 				return true;
 			}
-			// A click elsewhere closes the menu and then does what it would have done anyway.
+			// A click elsewhere closes the menu and then does what it would have done anyway, except on the button
+			// that opened it, which would open it again: that button toggles it.
 			this.contextMenu = null;
+			if (menu.onAnchor(event.x(), event.y())) {
+				return true;
+			}
 		}
 		boolean onButton = super.mouseClicked(event, doubleClick);
 		// Clicking focuses a button, which would keep it outlined: only the keyboard (Tab) should leave a focus behind.
@@ -692,7 +710,12 @@ public final class MapScreen extends Screen {
 				() -> Selections.request(Message.SelectPosition.PRIMARY, block[0], block[1]));
 		MapContextMenu.Entry pos2 = new MapContextMenu.Entry(Component.translatable("pantograph.menu.pos2"), selectReason,
 				() -> Selections.request(Message.SelectPosition.SECONDARY, block[0], block[1]));
-		this.contextMenu = new MapContextMenu(this.font, target, List.of(teleport, pos1, pos2), (int) guiX, (int) guiY,
+		List<MapContextMenu.Entry> sites = new ArrayList<>();
+		for (ExternalMap site : ExternalMap.values()) {
+			sites.add(new MapContextMenu.Entry(Component.translatable(site.translationKey()), null, () -> MapActions.openIn(site, target)));
+		}
+		MapContextMenu.Entry openIn = MapContextMenu.Entry.submenu(Component.translatable("pantograph.menu.open_in"), sites);
+		this.contextMenu = new MapContextMenu(this.font, target, List.of(teleport, pos1, pos2, openIn), (int) guiX, (int) guiY,
 				this.width, this.height);
 	}
 

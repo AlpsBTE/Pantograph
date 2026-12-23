@@ -180,9 +180,8 @@ public final class ServerPluginGameTest implements FabricClientGameTest {
 		context.getInput().setCursorPos(clickX * scale, clickY * scale);
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 		context.waitTicks(2);
-		int lineHeight = context.computeOnClient(client -> client.font.lineHeight);
-		double entryY = clickY + lineHeight + 8 + 2 * 14 + 7;
-		context.getInput().setCursorPos((clickX + 12) * scale, entryY * scale);
+		double[] pos2Entry = context.computeOnClient(client -> ((MapScreen) client.gui.screen()).contextMenuEntry("pantograph.menu.pos2"));
+		context.getInput().setCursorPos(pos2Entry[0] * scale, pos2Entry[1] * scale);
 		context.waitTicks(2);
 		context.takeScreenshot("pantograph-selection-menu");
 		context.runOnClient(client -> Selections.clear());
@@ -238,14 +237,12 @@ public final class ServerPluginGameTest implements FabricClientGameTest {
 		context.takeScreenshot("pantograph-selection-dragged");
 
 		// Polygon: pos1 and then several pos2s, which all count.
-		// Through the map's selection type button (top left): its menu, then "Poly" (the third type). WorldEdit turns the old
-		// selection into the new type, so it isn't empty: wait for the type.
-		int lineHeight = context.computeOnClient(client -> client.font.lineHeight);
-		context.getInput().setCursorPos((4 + 10) * scale, 14 * scale);
+		// Through the map's selection type button (top left): its menu, then "Poly". WorldEdit turns the old selection into
+		// the new type, so it isn't empty: wait for the type.
+		context.clickScreenButton("pantograph.map.selection_type");
 		context.waitTicks(2);
-		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-		context.waitTicks(2);
-		context.getInput().setCursorPos((4 + 20) * scale, (4 + 20 + 2 + lineHeight + 8 + 2 * 14 + 7) * scale);
+		double[] polyEntry = context.computeOnClient(client -> ((MapScreen) client.gui.screen()).contextMenuEntry("pantograph.selection.type.poly"));
+		context.getInput().setCursorPos(polyEntry[0] * scale, polyEntry[1] * scale);
 		context.waitTicks(2);
 		context.takeScreenshot("pantograph-selection-type-menu");
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
@@ -281,9 +278,7 @@ public final class ServerPluginGameTest implements FabricClientGameTest {
 				"the sphere should move with its centre and keep its radius: " + draggedSphere);
 
 		// The clear button: no selection left.
-		context.getInput().setCursorPos((4 + 20 + 2 + 10) * scale, 14 * scale);
-		context.waitTicks(2);
-		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.clickScreenButton("pantograph.map.selection_clear");
 		context.waitFor(client -> WorldEditSelection.current().empty(), TIMEOUT);
 		context.getInput().setCursorPos(5, 300);
 		context.waitTicks(3);

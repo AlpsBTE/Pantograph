@@ -4,8 +4,10 @@ import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.map.MapScreen;
+import com.alpsbte.pantograph.map.MapView;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.tiles.MapLayers;
+import com.alpsbte.pantograph.tiles.TileKey;
 import com.alpsbte.pantograph.tiles.TileTextures;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.Locale;
@@ -225,6 +227,8 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_N));
 			context.waitForScreen(MapScreen.class);
 
+			this.checkOrthophotoMaxZoom(context, singleplayer);
+
 			// Close with the button, open and close with the key.
 			context.clickScreenButton("pantograph.map.close");
 			context.waitForScreen(null);
@@ -300,6 +304,34 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_MINUS));
 		}
 		context.waitTicks(20);
+	}
+
+	/**
+	 * Austria's orthophoto at the deepest zoom, in the countryside: basemap.at has zoom 20 only in Vienna and
+	 * answers 404 elsewhere, so zoom 19 has to stand in, scaled up, instead of the Sentinel-2 fallback.
+	 */
+	private void checkOrthophotoMaxZoom(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		GeoPos countryside = new GeoPos(47.5, 14.5);
+		singleplayer.getServer().runCommand(tpCommand(countryside));
+		context.runOnClient(client -> Pantograph.selectLayer(Pantograph.layers().get(MapLayers.BASEMAP_AT)));
+		context.getInput().setCursorPos(300, 300);
+		context.getInput().scroll(40);
+		context.waitTicks(20);
+		context.waitFor(client -> Pantograph.tilesIfLoaded().queuedDownloads() == 0, 20 * 60);
+		context.waitTicks(40);
+		context.takeScreenshot("pantograph-layer-austria-max-zoom");
+		context.runOnClient(client -> {
+			TileTextures tiles = Pantograph.tilesIfLoaded();
+			int zoom = Pantograph.layer().source().maxZoom();
+			int perSide = TileKey.tilesPerSide(zoom);
+			TileKey deepest = new TileKey(zoom, (int) (MapView.mercatorX(countryside.lon()) * perSide),
+					(int) (MapView.mercatorY(countryside.lat()) * perSide));
+			boolean standIn = tiles.peek(deepest.ancestor(1)) != null;
+			if (!tiles.isNotFound(deepest) || !standIn) {
+				throw new AssertionError("Expected the deepest zoom to be missing and the one above to stand in at " + deepest
+						+ ": not found " + tiles.isNotFound(deepest) + ", above loaded " + standIn);
+			}
+		});
 	}
 
 	private static void pressPlus(ClientGameTestContext context, int times) {

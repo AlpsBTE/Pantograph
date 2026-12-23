@@ -156,11 +156,13 @@ public final class MapView {
 		return Math.cos(lat) * 2 * Math.PI * 6378137 / this.worldSize();
 	}
 
-	static double mercatorX(double lon) {
+	/** Web Mercator x of a longitude: 0..1 across the world. */
+	public static double mercatorX(double lon) {
 		return (lon + 180) / 360;
 	}
 
-	static double mercatorY(double lat) {
+	/** Web Mercator y of a latitude: 0 at the top (north) to 1, clamped to the map's latitudes. */
+	public static double mercatorY(double lat) {
 		double phi = Math.toRadians(clamp(lat, -MAX_LATITUDE, MAX_LATITUDE));
 		return (1 - Math.log(Math.tan(phi) + 1 / Math.cos(phi)) / Math.PI) / 2;
 	}

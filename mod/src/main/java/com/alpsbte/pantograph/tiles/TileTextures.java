@@ -34,6 +34,8 @@ public final class TileTextures implements AutoCloseable {
 		State state = State.LOADING;
 		DynamicTexture texture;
 		boolean transparent;
+		/** Why it is missing, if it is. */
+		TileDownloader.Failure failure;
 		long lastFrame;
 		long retryAt;
 	}
@@ -111,6 +113,15 @@ public final class TileTextures implements AutoCloseable {
 		return slot != null && slot.state == State.LOADED && slot.transparent;
 	}
 
+	/**
+	 * Whether the server has no such tile (unlike one that failed to load, or a blank tile that marks
+	 * "no map here"). Often the server just doesn't go this deep here, and a tile further up has the area.
+	 */
+	public boolean isNotFound(TileKey key) {
+		Slot slot = this.slots.get(key);
+		return slot != null && slot.state == State.MISSING && slot.failure == TileDownloader.Failure.NOT_FOUND;
+	}
+
 	public int loadedCount() {
 		return this.loaded;
 	}
@@ -163,6 +174,7 @@ public final class TileTextures implements AutoCloseable {
 					image.image().close();
 					Pantograph.LOGGER.warn("Could not upload tile {}", image.key(), e);
 					slot.state = State.MISSING;
+					slot.failure = TileDownloader.Failure.UNUSABLE;
 					return false;
 				}
 				if (slot.texture != null) {
@@ -179,7 +191,8 @@ public final class TileTextures implements AutoCloseable {
 			case TileDownloader.Delivery.Failed failed -> {
 				if (slot != null && slot.state == State.LOADING) {
 					slot.state = State.MISSING;
-					slot.retryAt = failed.retryable() ? System.nanoTime() + RETRY_NANOS : 0;
+					slot.failure = failed.failure();
+					slot.retryAt = failed.failure() == TileDownloader.Failure.TEMPORARY ? System.nanoTime() + RETRY_NANOS : 0;
 				}
 				return false;
 			}

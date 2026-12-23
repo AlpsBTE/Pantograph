@@ -41,6 +41,19 @@ public final class TileDownloader implements AutoCloseable {
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
 	private static final long MAX_BACKOFF_MILLIS = 60_000;
 
+	/** Why a tile can't be shown. */
+	public enum Failure {
+		/** A network or server error: a later request may succeed. */
+		TEMPORARY,
+		/**
+		 * The server has no such tile (404 or another client error). Often it just doesn't go this deep
+		 * here, e.g. a national orthophoto that has its deepest zoom only in some cities.
+		 */
+		NOT_FOUND,
+		/** The tile came but can't be shown, or is a blank white tile that marks "no map here". */
+		UNUSABLE
+	}
+
 	/** What a load produced, for {@link TileTextures}. */
 	public sealed interface Delivery {
 		TileDownloader origin();
@@ -54,8 +67,8 @@ public final class TileDownloader implements AutoCloseable {
 		 */
 		record Image(TileDownloader origin, TileKey key, NativeImage image, boolean transparent) implements Delivery {}
 
-		/** Nothing to show. {@code retryable}: a later request may succeed. */
-		record Failed(TileDownloader origin, TileKey key, boolean retryable) implements Delivery {}
+		/** Nothing to show, and why. */
+		record Failed(TileDownloader origin, TileKey key, Failure failure) implements Delivery {}
 
 		/** No longer on screen: dropped without loading. */
 		record Dropped(TileDownloader origin, TileKey key) implements Delivery {}
@@ -230,7 +243,7 @@ public final class TileDownloader implements AutoCloseable {
 			if (this.closed) return;
 			Pantograph.LOGGER.debug("Tile {} failed: {}", key, e.toString());
 			this.backOff();
-			this.failUnlessCached(key, cached, true);
+			this.failUnlessCached(key, cached, Failure.TEMPORARY);
 			return;
 		}
 
@@ -256,7 +269,7 @@ public final class TileDownloader implements AutoCloseable {
 			byte[] body = response.body();
 			NativeImage image = decode(key, body);
 			if (image == null) {
-				this.failUnlessCached(key, cached, false);
+				this.failUnlessCached(key, cached, Failure.UNUSABLE);
 				return;
 			}
 			try {
@@ -271,13 +284,13 @@ public final class TileDownloader implements AutoCloseable {
 		if (status == 429 || status >= 500) {
 			Pantograph.LOGGER.warn("Tile server answered {} for {}, backing off", status, key);
 			this.backOff();
-			this.failUnlessCached(key, cached, true);
+			this.failUnlessCached(key, cached, Failure.TEMPORARY);
 			return;
 		}
 
 		// 404 and other client errors: the tile doesn't exist (e.g. beyond the server's zoom).
 		Pantograph.LOGGER.debug("Tile server answered {} for {}", status, key);
-		this.failUnlessCached(key, cached, false);
+		this.failUnlessCached(key, cached, Failure.NOT_FOUND);
 	}
 
 	/**
@@ -289,7 +302,7 @@ public final class TileDownloader implements AutoCloseable {
 		PixelReader pixels = image::getPixel;
 		if (this.source.whiteTileIsMissing() && isBlankWhite(image.getWidth(), image.getHeight(), pixels)) {
 			image.close();
-			return new Delivery.Failed(this, key, false);
+			return new Delivery.Failed(this, key, Failure.UNUSABLE);
 		}
 		boolean transparent = this.source.whiteIsNoData()
 				? clearNoDataWhite(image)
@@ -350,9 +363,9 @@ public final class TileDownloader implements AutoCloseable {
 		return Math.min(r, Math.min(g, b)) >= NO_DATA_WHITE_MIN;
 	}
 
-	private void failUnlessCached(TileKey key, Optional<TileDiskCache.Entry> cached, boolean retryable) {
+	private void failUnlessCached(TileKey key, Optional<TileDiskCache.Entry> cached, Failure failure) {
 		if (cached.isEmpty()) {
-			this.deliver(new Delivery.Failed(this, key, retryable));
+			this.deliver(new Delivery.Failed(this, key, failure));
 		}
 	}
 

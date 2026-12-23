@@ -2,6 +2,7 @@ package com.alpsbte.pantograph;
 
 import com.alpsbte.pantograph.command.PantographCommand;
 import com.alpsbte.pantograph.config.PantographConfig;
+import com.alpsbte.pantograph.journeymap.JourneyMapOverlay;
 import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.map.MapScreen;
 import com.alpsbte.pantograph.minimap.Minimap;
@@ -77,8 +78,12 @@ public final class Pantograph implements ClientModInitializer {
 		ClientPlayConnectionEvents.DISCONNECT.register((listener, client) -> client.execute(() -> {
 			ProjectionContext.reset();
 			closeTiles();
+			JourneyMapOverlay.reset();
 		}));
-		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> closeTiles());
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+			closeTiles();
+			JourneyMapOverlay.close();
+		});
 
 		// Under the chat, so chat messages stay readable over the minimap.
 		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Minimap.ID, new Minimap());

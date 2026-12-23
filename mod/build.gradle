@@ -61,6 +61,12 @@ dependencies {
 
 	// Wire format of the server channel, shared with the plugin. Its classes go into the mod jar.
 	implementation project(':protocol')
+
+	// Optional: a JourneyMap jar for the client game test of the JourneyMap overlay (skipped without it).
+	def journeyMapJar = providers.environmentVariable('PANTOGRAPH_GAMETEST_JOURNEYMAP').orNull
+	if (journeyMapJar) {
+		gametestRuntimeOnly files(journeyMapJar)
+	}
 }
 
 processResources {

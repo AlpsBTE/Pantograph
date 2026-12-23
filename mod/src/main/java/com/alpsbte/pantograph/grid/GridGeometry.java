@@ -62,4 +62,22 @@ public record GridGeometry(long originX, long originZ, double x0, double y0, dou
 		double sy = screenY - this.y0;
 		return new double[] {(sx * this.ezY - sy * this.ezX) / det, (sy * this.exX - sx * this.exY) / det};
 	}
+
+	/**
+	 * The block range (from the origin) that a view rectangle covers, by the inverse transform of its corners:
+	 * {minX, maxX, minZ, maxZ}.
+	 *
+	 * @param clip {left, top, right, bottom} in view coordinates
+	 */
+	public double[] visibleBlocks(double[] clip) {
+		double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, minZ = Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+		for (double[] corner : new double[][] {{clip[0], clip[1]}, {clip[2], clip[1]}, {clip[0], clip[3]}, {clip[2], clip[3]}}) {
+			double[] blocks = this.toBlocks(corner[0], corner[1]);
+			minX = Math.min(minX, blocks[0]);
+			maxX = Math.max(maxX, blocks[0]);
+			minZ = Math.min(minZ, blocks[1]);
+			maxZ = Math.max(maxZ, blocks[1]);
+		}
+		return new double[] {minX, maxX, minZ, maxZ};
+	}
 }

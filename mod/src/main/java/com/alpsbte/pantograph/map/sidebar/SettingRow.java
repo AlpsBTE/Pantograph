@@ -1,11 +1,14 @@
 package com.alpsbte.pantograph.map.sidebar;
 
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 /**
  * One row of a {@link SettingsSection}: a label on the left and a control on the right. GUI units;
@@ -171,6 +174,61 @@ public abstract class SettingRow {
 			int index = java.util.Arrays.asList(this.values).indexOf(this.value.get());
 			this.setter.accept(this.values[Math.floorMod(index + step, this.values.length)]);
 		}
+	}
+
+	/** A dim line of text, e.g. a status; wrapped to the sidebar's width. Not clickable; no row while the text is null. */
+	public static final class Info extends SettingRow {
+		/** Text width: the sidebar's content width minus the row margins. */
+		private static final int WIDTH = Sidebar.WIDTH - 2 - LEFT - RIGHT;
+
+		private final Supplier<Component> text;
+		/** The text last wrapped, and its lines: the sidebar asks for the height several times a frame. */
+		private Component wrapped = null;
+		private List<FormattedCharSequence> lines = List.of();
+
+		public Info(Supplier<Component> text) {
+			super(Component.empty());
+			this.text = text;
+		}
+
+		/** The text's lines, wrapped again only when the text changed; null while there is no text. */
+		private List<FormattedCharSequence> lines(Font font) {
+			Component text = this.text.get();
+			if (text == null) {
+				return null;
+			}
+			if (!text.equals(this.wrapped)) {
+				this.wrapped = text;
+				this.lines = font.split(text, WIDTH);
+			}
+			return this.lines;
+		}
+
+		@Override
+		public int height() {
+			Font font = Minecraft.getInstance().font;
+			List<FormattedCharSequence> lines = this.lines(font);
+			return lines == null ? 0 : lines.size() * font.lineHeight + 4;
+		}
+
+		@Override
+		public void extract(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int mouseX, int mouseY) {
+			List<FormattedCharSequence> lines = this.lines(font);
+			if (lines == null) {
+				return;
+			}
+			int top = y + 2;
+			for (FormattedCharSequence line : lines) {
+				graphics.text(font, line, x + LEFT, top, Sidebar.TEXT_DIM, false);
+				top += font.lineHeight;
+			}
+		}
+
+		@Override
+		protected void extractControl(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int mouseX, int mouseY) {}
+
+		@Override
+		public void clicked(Font font, int x, int y, int width, double mouseX, double mouseY) {}
 	}
 
 	/** Picks one of the four screen corners: a small screen with a clickable square in each corner. */

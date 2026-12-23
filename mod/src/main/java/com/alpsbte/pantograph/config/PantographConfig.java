@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -28,6 +29,7 @@ public final class PantographConfig {
 	public Players players = new Players();
 	public Grid grid = new Grid();
 	public Selection selection = new Selection();
+	public JourneyMap journeyMap = new JourneyMap();
 	public Projection projection = new Projection();
 	/** Extra layers. A custom layer with a built-in id replaces the built-in one. */
 	public List<CustomLayer> customLayers = new ArrayList<>();
@@ -164,6 +166,31 @@ public final class PantographConfig {
 		public boolean onMinimap = false;
 	}
 
+	/** JourneyMap's map drawn over the map layer (only with JourneyMap installed). */
+	public static final class JourneyMap {
+		public static final int MIN_OPACITY = 10;
+		public static final int MAX_OPACITY = 100;
+
+		/** JourneyMap's map types that it saves as images, with their folder names. */
+		public enum MapType {
+			DAY,
+			NIGHT,
+			TOPO,
+			BIOME;
+
+			/** JourneyMap's folder of this map type: its name in lower case. */
+			public String folder() {
+				return this.name().toLowerCase(Locale.ROOT);
+			}
+		}
+
+		public boolean show = false;
+		public MapType type = MapType.DAY;
+		/** Percent. */
+		public int opacity = 80;
+		public boolean onMinimap = false;
+	}
+
 	public static final class Players {
 		public static final int MIN_HEAD_SIZE = 8;
 		public static final int MAX_HEAD_SIZE = 24;
@@ -263,6 +290,10 @@ public final class PantographConfig {
 		if (this.grid.color == null) this.grid.color = Grid.Color.CONTRAST;
 		this.grid.opacity = Math.clamp(this.grid.opacity, Grid.MIN_OPACITY, Grid.MAX_OPACITY);
 		this.grid.lineWidth = Math.clamp(this.grid.lineWidth, 1, Grid.MAX_LINE_WIDTH);
+
+		if (this.journeyMap == null) this.journeyMap = new JourneyMap();
+		if (this.journeyMap.type == null) this.journeyMap.type = JourneyMap.MapType.DAY;
+		this.journeyMap.opacity = Math.clamp(this.journeyMap.opacity, JourneyMap.MIN_OPACITY, JourneyMap.MAX_OPACITY);
 
 		if (this.players == null) this.players = new Players();
 		this.players.headSize = Math.clamp(this.players.headSize, Players.MIN_HEAD_SIZE, Players.MAX_HEAD_SIZE);

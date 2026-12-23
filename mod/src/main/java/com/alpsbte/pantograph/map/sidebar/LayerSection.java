@@ -18,7 +18,6 @@ public final class LayerSection extends SidebarSection {
 	private static final int HOVER = 0x30FFFFFF;
 	private static final int TEXT = 0xFFFFFFFF;
 	private static final int TEXT_UNSELECTED = 0xFFD0D0D0;
-	private static final int TEXT_DIM = 0xFF8A8F96;
 	private static final int RADIO = 0xFFB0B5BC;
 	private static final int RADIO_SELECTED = 0xFF4A90E2;
 
@@ -52,7 +51,7 @@ public final class LayerSection extends SidebarSection {
 			drawRadio(graphics, x + 6, top + 4, isSelected);
 			graphics.text(font, fit(font, layer.name(), textWidth), x + TEXT_LEFT, top + 3, isSelected ? TEXT : TEXT_UNSELECTED, false);
 			if (!layer.description().isEmpty()) {
-				graphics.text(font, fit(font, layer.description(), textWidth), x + TEXT_LEFT, top + 3 + font.lineHeight + 1, TEXT_DIM, false);
+				graphics.text(font, fit(font, layer.description(), textWidth), x + TEXT_LEFT, top + 3 + font.lineHeight + 1, Sidebar.TEXT_DIM, false);
 			}
 		}
 	}

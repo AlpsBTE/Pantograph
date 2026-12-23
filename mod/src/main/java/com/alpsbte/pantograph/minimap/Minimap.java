@@ -4,6 +4,7 @@ import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.config.PantographConfig;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.grid.GridOverlay;
+import com.alpsbte.pantograph.journeymap.JourneyMapOverlay;
 import com.alpsbte.pantograph.map.MapScreen;
 import com.alpsbte.pantograph.map.MapView;
 import com.alpsbte.pantograph.map.PlayerHeads;
@@ -88,6 +89,10 @@ public final class Minimap implements HudElement {
 				toGui.rotate((float) Math.toRadians(-heading));
 			}
 			toGui.scale((float) (1 / ratio)).translate((float) (-this.view.width() / 2), (float) (-this.view.height() / 2));
+			PantographConfig.JourneyMap journeyMap = Pantograph.config().journeyMap;
+			if (journeyMap.show && journeyMap.onMinimap) {
+				JourneyMapOverlay.draw(graphics, this.view, toGui, new double[] {0, 0, this.view.width(), this.view.height()}, journeyMap, false);
+			}
 			PantographConfig.Grid grid = Pantograph.config().grid;
 			if (grid.show && grid.onMinimap) {
 				GridOverlay.draw(graphics, this.view, toGui, guiScale, new double[] {0, 0, this.view.width(), this.view.height()}, grid);

@@ -24,6 +24,8 @@ public final class Sidebar {
 	private static final int HEADER_HOVER = 0xFF293039;
 	private static final int SEPARATOR = 0xFF33373C;
 	private static final int TEXT = 0xFFFFFFFF;
+	/** Secondary text: descriptions, statuses. */
+	static final int TEXT_DIM = 0xFF8A8F96;
 	private static final int SCROLLBAR = 0xFF5A5F66;
 
 	/** Sections collapsed by the player, kept while the game runs. */

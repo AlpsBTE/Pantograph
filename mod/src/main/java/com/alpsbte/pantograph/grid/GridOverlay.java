@@ -51,14 +51,8 @@ public final class GridOverlay {
 		}
 
 		// Block range covering the visible area (the inverse transform of its corners).
-		double minX = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, minZ = Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
-		for (double[] corner : new double[][] {{clip[0], clip[1]}, {clip[2], clip[1]}, {clip[0], clip[3]}, {clip[2], clip[3]}}) {
-			double[] blocks = grid.toBlocks(corner[0], corner[1]);
-			minX = Math.min(minX, blocks[0]);
-			maxX = Math.max(maxX, blocks[0]);
-			minZ = Math.min(minZ, blocks[1]);
-			maxZ = Math.max(maxZ, blocks[1]);
-		}
+		double[] range = grid.visibleBlocks(clip);
+		double minX = range[0], maxX = range[1], minZ = range[2], maxZ = range[3];
 		int fromX = (int) Math.floor(minX) - 1;
 		int toX = (int) Math.ceil(maxX) + 1;
 		int fromZ = (int) Math.floor(minZ) - 1;

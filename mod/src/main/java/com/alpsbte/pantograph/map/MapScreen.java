@@ -12,8 +12,12 @@ import com.alpsbte.pantograph.server.Selections;
 import com.alpsbte.pantograph.server.ServerChannel;
 import com.alpsbte.pantograph.map.sidebar.LayerSection;
 import com.alpsbte.pantograph.map.sidebar.Sidebar;
+import com.alpsbte.pantograph.map.sidebar.SidebarSection;
 import com.alpsbte.pantograph.grid.GridOverlay;
 import com.alpsbte.pantograph.grid.GridSection;
+import com.alpsbte.pantograph.journeymap.JourneyMap;
+import com.alpsbte.pantograph.journeymap.JourneyMapOverlay;
+import com.alpsbte.pantograph.journeymap.JourneyMapSection;
 import com.alpsbte.pantograph.minimap.MinimapSection;
 import com.alpsbte.pantograph.players.OtherPlayers;
 import com.alpsbte.pantograph.players.PlayersSection;
@@ -151,12 +155,17 @@ public final class MapScreen extends Screen {
 		this.withKey(this.selectionRemovePointButton, REMOVE_POINT);
 		this.updateToolbar();
 
-		this.sidebar = new Sidebar(this.font, List.of(
-				new LayerSection(Pantograph.layers().all(), Pantograph::layer, Pantograph::selectLayer),
-				MinimapSection.create(),
-				PlayersSection.create(),
-				GridSection.create(),
-				SelectionSection.create()));
+		List<SidebarSection> sections = new ArrayList<>();
+		sections.add(new LayerSection(Pantograph.layers().all(), Pantograph::layer, Pantograph::selectLayer));
+		if (JourneyMap.installed()) {
+			// Imagery too: right under the layers it is drawn over.
+			sections.add(JourneyMapSection.create());
+		}
+		sections.add(MinimapSection.create());
+		sections.add(PlayersSection.create());
+		sections.add(GridSection.create());
+		sections.add(SelectionSection.create());
+		this.sidebar = new Sidebar(this.font, sections);
 
 		// Map controls in a column on the left, vertically centered.
 		int x = PADDING;
@@ -354,6 +363,10 @@ public final class MapScreen extends Screen {
 		MapLayer layer = Pantograph.layer();
 		MapLayer fallback = Pantograph.layers().fallbackOf(layer);
 		TileRenderer.Shown shown = TileRenderer.drawLayer(graphics, ratio, this.view, 0, 0, layer, fallback);
+		if (Pantograph.config().journeyMap.show) {
+			JourneyMapOverlay.draw(graphics, this.view, new Matrix3x2f().scale((float) (1 / ratio)),
+					new double[] {0, 0, this.view.width(), this.view.height()}, Pantograph.config().journeyMap, true);
+		}
 		if (Pantograph.config().grid.show) {
 			// View pixels to GUI units: just the scale.
 			GridOverlay.draw(graphics, this.view, new Matrix3x2f().scale((float) (1 / ratio)), this.minecraft.getWindow().getGuiScale(),

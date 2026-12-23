@@ -1,5 +1,6 @@
 package com.alpsbte.pantograph.gametest;
 
+import com.alpsbte.pantograph.journeymap.JourneyMap;
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.location.ProjectionContext;
@@ -225,11 +226,17 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 			context.waitTicks(2);
 			context.takeScreenshot("pantograph-sidebar-collapsed");
+			// With JourneyMap installed its section comes next: collapse it too.
+			boolean journeyMap = JourneyMap.installed();
+			int journeyMapHeaderY = 4 + 20 + 4 + 1 + 18 + 9;
+			if (journeyMap) {
+				click(context, scale, rowX, journeyMapHeaderY);
+			}
 
 			// Minimap settings. Rows start below both headers (+ 3 padding): show 18, position 28,
 			// size 18, zoom 18, rotate 18, coordinates 18, direction 18. Controls sit 6 from the right edge.
 			int innerX = guiWidth - 4 - 170 + 1;
-			int rowsTop = 4 + 20 + 4 + 1 + 18 + 18 + 3;
+			int rowsTop = 4 + 20 + 4 + 1 + 18 + (journeyMap ? 18 : 0) + 18 + 3;
 			int positionTop = rowsTop + 18;
 			int zoomTop = positionTop + 28 + 18;
 			int rotateTop = zoomTop + 18;
@@ -253,6 +260,11 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 							+ ", direction " + minimap.showDirection);
 				}
 			});
+			// Expand the sections again (the sidebar remembers it), for the later tests.
+			if (journeyMap) {
+				click(context, scale, rowX, journeyMapHeaderY);
+			}
+			click(context, scale, rowX, 4 + 20 + 4 + 1 + 9);
 			context.clickScreenButton("pantograph.map.sidebar");
 			context.waitTicks(2);
 

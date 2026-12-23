@@ -1,0 +1,30 @@
+{
+  "extName": { "message": "Pantograph Browser Bridge" },
+  "extDescription": { "message": "Teleport, set WorldEdit positions and more in Minecraft using Pantograph from Google Maps and local geoportals." },
+
+  "actionTeleport": { "message": "Teleport" },
+  "actionPos1": { "message": "Set pos1" },
+  "actionPos2": { "message": "Set pos2" },
+  "actionTooltip": { "message": "In Minecraft, with Pantograph" },
+  "panelHeading": { "message": "Pantograph" },
+
+  "unreachable": { "message": "Can't reach Minecraft. Is it running with Pantograph, on port $PORT$?", "placeholders": { "port": { "content": "$1" } } },
+  "outdatedMod": { "message": "Update the Pantograph mod to use this extension" },
+  "failed": { "message": "Pantograph: $ERROR$", "placeholders": { "error": { "content": "$1" } } },
+
+  "syncOff": { "message": "Sync with Minecraft" },
+  "syncOn": { "message": "Synced with Minecraft" },
+  "syncOffTitle": { "message": "Teleport to each panorama in Minecraft and turn the camera with the view" },
+  "syncOnTitle": { "message": "Minecraft follows this Street View. Click to stop" },
+  "syncMovedTab": { "message": "Minecraft now follows the Street View in another tab" },
+  "syncEnded": { "message": "Minecraft no longer follows this Street View" },
+
+  "optionsTitle": { "message": "Pantograph Browser Bridge" },
+  "optionsIntro": { "message": "Teleport, set WorldEdit positions and more in Minecraft using Pantograph from Google Maps and local geoportals." },
+  "optionsPort": { "message": "Port" },
+  "optionsPortHelp": { "message": "browser.port in Minecraft's config/pantograph.json (default 47480)." },
+  "optionsCheck": { "message": "Check connection" },
+  "optionsChecking": { "message": "Checking…" },
+  "optionsInWorld": { "message": "Connected to Pantograph $VERSION$, in a world.", "placeholders": { "version": { "content": "$1" } } },
+  "optionsNotInWorld": { "message": "Connected to Pantograph $VERSION$. Join a server to use the actions.", "placeholders": { "version": { "content": "$1" } } }
+}

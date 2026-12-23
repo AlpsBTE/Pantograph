@@ -30,3 +30,19 @@ subprojects {
 		}
 	}
 }
+
+// The browser extension (extension/), zipped for the Chrome Web Store, Firefox Add-ons or sideloading.
+def extensionVersion = new groovy.json.JsonSlurper().parse(file('extension/manifest.json')).version
+def projectVersion = mod_version
+tasks.register('browserExtension', Zip) {
+	group = 'build'
+	description = 'Zips the browser extension.'
+	from 'extension'
+	archiveFileName = "pantograph-extension-${extensionVersion}.zip"
+	destinationDirectory = layout.buildDirectory.dir('distributions')
+	doFirst {
+		if (extensionVersion != projectVersion) {
+			throw new GradleException("extension/manifest.json has version ${extensionVersion}, the project ${projectVersion}")
+		}
+	}
+}

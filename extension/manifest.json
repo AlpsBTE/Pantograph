@@ -1,0 +1,187 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extName__",
+  "short_name": "Pantograph",
+  "description": "__MSG_extDescription__",
+  "version": "1.0.0",
+  "default_locale": "en",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.google.com/maps*",
+        "https://www.google.de/maps*",
+        "https://www.google.at/maps*",
+        "https://www.google.ch/maps*",
+        "https://www.google.it/maps*",
+        "https://www.google.fr/maps*",
+        "https://www.google.li/maps*",
+        "https://www.google.si/maps*",
+        "https://www.google.co.uk/maps*",
+        "https://www.google.nl/maps*",
+        "https://www.google.be/maps*",
+        "https://www.google.lu/maps*",
+        "https://www.google.es/maps*",
+        "https://www.google.pt/maps*",
+        "https://www.google.pl/maps*",
+        "https://www.google.cz/maps*",
+        "https://www.google.sk/maps*",
+        "https://www.google.hu/maps*",
+        "https://www.google.hr/maps*",
+        "https://www.google.dk/maps*",
+        "https://www.google.se/maps*",
+        "https://www.google.no/maps*",
+        "https://www.google.fi/maps*",
+        "https://www.google.ie/maps*",
+        "https://www.google.com.au/maps*",
+        "https://www.google.ca/maps*",
+        "https://www.google.co.nz/maps*",
+        "https://www.google.com.br/maps*",
+        "https://www.google.com.mx/maps*",
+        "https://www.google.co.jp/maps*"
+      ],
+      "js": [
+        "common.js",
+        "menu.js",
+        "streetview.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://map.geo.admin.ch/*"
+      ],
+      "js": [
+        "common.js",
+        "geoadmin.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://map.geo.llv.li/*"
+      ],
+      "js": [
+        "common.js",
+        "llv.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.geoland.at/webgisviewer/*",
+        "https://geoland.at/webgisviewer/*"
+      ],
+      "js": [
+        "geoland-page.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.geoland.at/webgisviewer/*",
+        "https://geoland.at/webgisviewer/*"
+      ],
+      "js": [
+        "common.js",
+        "geoland.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/128.png"
+      ],
+      "matches": [
+        "https://www.google.com/*",
+        "https://www.google.de/*",
+        "https://www.google.at/*",
+        "https://www.google.ch/*",
+        "https://www.google.it/*",
+        "https://www.google.fr/*",
+        "https://www.google.li/*",
+        "https://www.google.si/*",
+        "https://www.google.co.uk/*",
+        "https://www.google.nl/*",
+        "https://www.google.be/*",
+        "https://www.google.lu/*",
+        "https://www.google.es/*",
+        "https://www.google.pt/*",
+        "https://www.google.pl/*",
+        "https://www.google.cz/*",
+        "https://www.google.sk/*",
+        "https://www.google.hu/*",
+        "https://www.google.hr/*",
+        "https://www.google.dk/*",
+        "https://www.google.se/*",
+        "https://www.google.no/*",
+        "https://www.google.fi/*",
+        "https://www.google.ie/*",
+        "https://www.google.com.au/*",
+        "https://www.google.ca/*",
+        "https://www.google.co.nz/*",
+        "https://www.google.com.br/*",
+        "https://www.google.com.mx/*",
+        "https://www.google.co.jp/*",
+        "https://map.geo.admin.ch/*",
+        "https://map.geo.llv.li/*",
+        "https://www.geoland.at/*",
+        "https://geoland.at/*"
+      ]
+    }
+  ],
+  "options_ui": {
+    "page": "options.html"
+  },
+  "action": {
+    "default_title": "__MSG_extName__",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    },
+    "default_popup": "options.html"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "pantograph@alpsbte.com",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
+  }
+}

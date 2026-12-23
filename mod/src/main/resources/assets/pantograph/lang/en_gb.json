@@ -1,0 +1,13 @@
+{
+	"pantograph.map.center": "Centre on your position",
+	"pantograph.grid.color": "Colour",
+	"pantograph.selection.color": "Colour",
+	"pantograph.commands.op.center": "Centre",
+	"pantograph.commands.op.center.tooltip": "//center <pattern>\nThe centre block(s) of the selection",
+	"pantograph.commands.group.favorite_patterns": "Favourite patterns",
+	"pantograph.commands.group.favorite_commands": "Favourites: in the right-click menu",
+	"pantograph.commands.favorite_toggle.command": "Favourite (in the right-click menu)",
+	"pantograph.commands.favorite_toggle.pattern": "Favourite (listed first)",
+	"pantograph.commands.favorite": "Add to favourites",
+	"pantograph.commands.unfavorite": "Remove from favourites"
+}

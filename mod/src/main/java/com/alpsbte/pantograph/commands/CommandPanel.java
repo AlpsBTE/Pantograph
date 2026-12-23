@@ -56,7 +56,9 @@ public final class CommandPanel {
 	private static final int OPERATION_HEIGHT = 15;
 	private static final int FOOTER = 26;
 	private static final int BUTTON_HEIGHT = 16;
-	private static final int LABEL_WIDTH = 50;
+	private static final int MIN_LABEL_WIDTH = 50;
+	/** The labels in front of the text fields. */
+	private static final List<String> FIELD_LABELS = List.of("pattern_label", "replace_label", "with_label", "thickness", "name", "command");
 	private static final long DELETE_CONFIRM_MILLIS = 3_000;
 
 	// Kept between openings of the map.
@@ -73,6 +75,8 @@ public final class CommandPanel {
 	private static String patternSearch = "";
 
 	private final Font font;
+	/** Width of the column of field labels: the widest one in the current language. */
+	private final int labelWidth;
 	private final EditBox patternField;
 	private final EditBox maskField;
 	private final EditBox searchField;
@@ -100,6 +104,8 @@ public final class CommandPanel {
 
 	public CommandPanel(Font font) {
 		this.font = font;
+		this.labelWidth = FIELD_LABELS.stream().mapToInt(label -> font.width(Component.translatable("pantograph.commands." + label)) + 4)
+				.reduce(MIN_LABEL_WIDTH, Math::max);
 		this.patternField = this.field("pantograph.commands.pattern_hint", patternText, value -> patternText = value);
 		this.maskField = this.field("pantograph.commands.mask_hint", maskText, value -> maskText = value);
 		this.searchField = this.field("pantograph.commands.search_hint", "", value -> {
@@ -314,16 +320,16 @@ public final class CommandPanel {
 		int rowTop = bodyTop + PADDING;
 		if (operation.hasMask()) {
 			this.label(graphics, "pantograph.commands.replace_label", left, rowTop);
-			this.placeField(this.maskField, left + LABEL_WIDTH, rowTop, right - left - LABEL_WIDTH - 20);
+			this.placeField(this.maskField, left + this.labelWidth, rowTop, right - left - this.labelWidth - 20);
 			rowTop += FIELD_HEIGHT + 4;
 		}
 		this.label(graphics, operation.hasMask() ? "pantograph.commands.with_label" : "pantograph.commands.pattern_label", left, rowTop);
-		this.placeField(this.patternField, left + LABEL_WIDTH, rowTop, right - left - LABEL_WIDTH - 20);
+		this.placeField(this.patternField, left + this.labelWidth, rowTop, right - left - this.labelWidth - 20);
 		this.extractSavePatternStar(graphics, right - 16, rowTop, mouseX, mouseY);
 		rowTop += FIELD_HEIGHT + 4;
 		if (operation.hasThickness()) {
 			this.label(graphics, "pantograph.commands.thickness", left, rowTop);
-			this.extractStepper(graphics, left + LABEL_WIDTH, rowTop + 2, mouseX, mouseY);
+			this.extractStepper(graphics, left + this.labelWidth, rowTop + 2, mouseX, mouseY);
 			rowTop += FIELD_HEIGHT + 2;
 		}
 
@@ -734,19 +740,19 @@ public final class CommandPanel {
 		rowTop += 18;
 
 		this.label(graphics, "pantograph.commands.name", left, rowTop);
-		this.placeField(this.nameField, left + LABEL_WIDTH, rowTop, right - left - LABEL_WIDTH);
+		this.placeField(this.nameField, left + this.labelWidth, rowTop, right - left - this.labelWidth);
 		rowTop += FIELD_HEIGHT + 4;
 		this.label(graphics, command ? "pantograph.commands.command" : "pantograph.commands.pattern_label", left, rowTop);
-		this.placeField(this.textField, left + LABEL_WIDTH, rowTop, right - left - LABEL_WIDTH);
+		this.placeField(this.textField, left + this.labelWidth, rowTop, right - left - this.labelWidth);
 		rowTop += FIELD_HEIGHT + 4;
 
 		// Favourite toggle.
 		Component favoriteLabel = Component.translatable(command ? "pantograph.commands.favorite_toggle.command" : "pantograph.commands.favorite_toggle.pattern");
 		int toggleWidth = 14 + this.font.width(favoriteLabel);
-		boolean toggleHovered = Ui.inside(mouseX, mouseY, left + LABEL_WIDTH - 2, rowTop, toggleWidth + 4, 12);
-		Ui.glyph(graphics, Ui.STAR_GLYPH, left + LABEL_WIDTH, rowTop + 2, this.editorFavorite ? Ui.STAR : toggleHovered ? Ui.STAR_OFF_HOVER : Ui.STAR_OFF);
-		graphics.text(this.font, favoriteLabel, left + LABEL_WIDTH + 12, rowTop + 2, toggleHovered ? Ui.TEXT : Ui.TEXT_SOFT, false);
-		this.hits.add(new Hit(left + LABEL_WIDTH - 2, rowTop, toggleWidth + 4, 12, () -> this.editorFavorite = !this.editorFavorite));
+		boolean toggleHovered = Ui.inside(mouseX, mouseY, left + this.labelWidth - 2, rowTop, toggleWidth + 4, 12);
+		Ui.glyph(graphics, Ui.STAR_GLYPH, left + this.labelWidth, rowTop + 2, this.editorFavorite ? Ui.STAR : toggleHovered ? Ui.STAR_OFF_HOVER : Ui.STAR_OFF);
+		graphics.text(this.font, favoriteLabel, left + this.labelWidth + 12, rowTop + 2, toggleHovered ? Ui.TEXT : Ui.TEXT_SOFT, false);
+		this.hits.add(new Hit(left + this.labelWidth - 2, rowTop, toggleWidth + 4, 12, () -> this.editorFavorite = !this.editorFavorite));
 		rowTop += 14;
 
 		int footerTop = this.y + this.height - FOOTER;

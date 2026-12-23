@@ -36,7 +36,9 @@ public final class MinimapSection {
 				new SettingRow.Toggle(Component.translatable("pantograph.minimap.rotate"),
 						() -> settings().rotate, value -> change(() -> settings().rotate = value)),
 				new SettingRow.Toggle(Component.translatable("pantograph.minimap.coordinates"),
-						() -> settings().showCoordinates, value -> change(() -> settings().showCoordinates = value))));
+						() -> settings().showCoordinates, value -> change(() -> settings().showCoordinates = value)),
+				new SettingRow.Toggle(Component.translatable("pantograph.minimap.direction"),
+						() -> settings().showDirection, value -> change(() -> settings().showDirection = value))));
 	}
 
 	private static PantographConfig.Minimap settings() {

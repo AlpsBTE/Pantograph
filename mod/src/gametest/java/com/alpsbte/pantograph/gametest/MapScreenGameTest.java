@@ -227,13 +227,14 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.takeScreenshot("pantograph-sidebar-collapsed");
 
 			// Minimap settings. Rows start below both headers (+ 3 padding): show 18, position 28,
-			// size 18, zoom 18, rotate 18, coordinates 18. Controls sit 6 from the right edge.
+			// size 18, zoom 18, rotate 18, coordinates 18, direction 18. Controls sit 6 from the right edge.
 			int innerX = guiWidth - 4 - 170 + 1;
 			int rowsTop = 4 + 20 + 4 + 1 + 18 + 18 + 3;
 			int positionTop = rowsTop + 18;
 			int zoomTop = positionTop + 28 + 18;
 			int rotateTop = zoomTop + 18;
 			int coordinatesTop = rotateTop + 18;
+			int directionTop = coordinatesTop + 18;
 			int pickerLeft = innerX + 168 - 6 - 34;
 			click(context, scale, pickerLeft + 26, positionTop + 3 + 17);
 			int zoomMinusLeft = innerX + 168 - 6 - 11 - 34 - 11;
@@ -241,13 +242,15 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			click(context, scale, zoomMinusLeft + 5, zoomTop + 9);
 			click(context, scale, innerX + 40, rotateTop + 9);
 			click(context, scale, innerX + 40, coordinatesTop + 9);
+			click(context, scale, innerX + 40, directionTop + 9);
 			context.takeScreenshot("pantograph-sidebar-minimap");
 			context.runOnClient(client -> {
 				var minimap = Pantograph.config().minimap;
 				if (minimap.corner != com.alpsbte.pantograph.config.PantographConfig.Corner.BOTTOM_RIGHT
-						|| minimap.zoom != 15 || !minimap.rotate || !minimap.showCoordinates) {
+						|| minimap.zoom != 15 || !minimap.rotate || !minimap.showCoordinates || !minimap.showDirection) {
 					throw new AssertionError("Minimap settings: corner " + minimap.corner + ", zoom " + minimap.zoom
-							+ ", rotate " + minimap.rotate + ", coordinates " + minimap.showCoordinates);
+							+ ", rotate " + minimap.rotate + ", coordinates " + minimap.showCoordinates
+							+ ", direction " + minimap.showDirection);
 				}
 			});
 			context.clickScreenButton("pantograph.map.sidebar");

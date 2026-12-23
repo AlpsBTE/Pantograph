@@ -13,6 +13,7 @@ import com.alpsbte.pantograph.selection.SelectionOverlay;
 import com.alpsbte.pantograph.map.TileRenderer;
 import com.alpsbte.pantograph.tiles.MapLayer;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.minecraft.client.DeltaTracker;
@@ -27,7 +28,8 @@ import org.joml.Matrix3x2fStack;
 
 /**
  * The minimap on the HUD: the selected map layer around the player, in a screen corner. North-up, or
- * turned so the player's facing direction is up. Hidden while the full map or the debug screen is open.
+ * turned so the player's facing direction is up. Below it, optionally, the player's coordinates and a
+ * {@link CompassTape} with the real-world direction they face. Hidden while the full map or the debug screen is open.
  */
 public final class Minimap implements HudElement {
 
@@ -40,9 +42,9 @@ public final class Minimap implements HudElement {
 	private static final int FRAME = 0xFF6B7078;
 	private static final int BACKGROUND = 0xFFDDD8D0;
 	private static final int PANEL = 0xA0000000;
-	private static final int TEXT = 0xFFFFFFFF;
-	private static final int TEXT_DIM = 0xFFB0B0B0;
-	private static final int NORTH = 0xFFE04040;
+	static final int TEXT = 0xFFFFFFFF;
+	static final int TEXT_DIM = 0xFFB0B0B0;
+	static final int NORTH = 0xFFE04040;
 
 	private final MapView view = new MapView(16, PantographConfig.Minimap.MIN_ZOOM, 24);
 
@@ -61,9 +63,12 @@ public final class Minimap implements HudElement {
 	private void draw(GuiGraphicsExtractor graphics, Minecraft client, PantographConfig.Minimap settings, Optional<PlayerLocator.Fix> fix) {
 		Font font = client.font;
 		int size = settings.size;
+		int guiScale = client.getWindow().getGuiScale();
 		int coordinatesHeight = settings.showCoordinates ? font.lineHeight + 3 : 0;
+		int directionHeight = settings.showDirection ? CompassTape.height(guiScale) : 0;
+		int infoHeight = coordinatesHeight + directionHeight;
 		int x = settings.corner.left() ? MARGIN + 1 : graphics.guiWidth() - MARGIN - 1 - size;
-		int y = settings.corner.top() ? MARGIN + 1 : graphics.guiHeight() - MARGIN - 1 - size - coordinatesHeight;
+		int y = settings.corner.top() ? MARGIN + 1 : graphics.guiHeight() - MARGIN - 1 - size - infoHeight;
 		double ratio = (double) client.getWindow().getWidth() / graphics.guiWidth();
 
 		graphics.fill(x - 2, y - 2, x + size + 2, y + size + 2, BORDER);
@@ -83,7 +88,6 @@ public final class Minimap implements HudElement {
 				toGui.rotate((float) Math.toRadians(-heading));
 			}
 			toGui.scale((float) (1 / ratio)).translate((float) (-this.view.width() / 2), (float) (-this.view.height() / 2));
-			int guiScale = client.getWindow().getGuiScale();
 			PantographConfig.Grid grid = Pantograph.config().grid;
 			if (grid.show && grid.onMinimap) {
 				GridOverlay.draw(graphics, this.view, toGui, guiScale, new double[] {0, 0, this.view.width(), this.view.height()}, grid);
@@ -91,11 +95,11 @@ public final class Minimap implements HudElement {
 			PantographConfig.Selection selection = Pantograph.config().selection;
 			if (selection.onMinimap) {
 				SelectionOverlay.draw(graphics, this.view, toGui, guiScale, new float[] {x, y, x + size, y + size}, selection,
-						true, Math.max(1, guiScale - 1), Double.NaN, Double.NaN);
+						true, smallTextPixels(guiScale), Double.NaN, Double.NaN);
 			}
 			this.drawPlayers(graphics, client, settings, rotate, heading, centerX, centerY, ratio);
 			PlayerMarker.draw(graphics, centerX, centerY, rotate ? 0 : heading, MARKER_SIZE);
-			int creditHeight = this.drawCredit(graphics, font, String.join(", ", credits), x, y, size, client.getWindow().getGuiScale());
+			int creditHeight = this.drawCredit(graphics, font, String.join(", ", credits), x, y, size, guiScale);
 			if (rotate) {
 				this.drawNorth(graphics, font, centerX, centerY, size, heading, y + size - creditHeight);
 			}
@@ -109,11 +113,19 @@ public final class Minimap implements HudElement {
 		}
 		graphics.disableScissor();
 
+		// Below the minimap, each if turned on: coordinates, then the direction tape.
+		int rowTop = y + size + 2;
+		if (infoHeight > 0) {
+			graphics.fill(x - 2, rowTop, x + size + 2, rowTop + infoHeight, PANEL);
+		}
 		if (settings.showCoordinates) {
-			String text = fix.map(f -> String.format(java.util.Locale.ROOT, "%.5f, %.5f", f.pos().lat(), f.pos().lon())).orElse("-");
-			int textY = y + size + 2 + 2;
-			graphics.fill(x - 2, y + size + 2, x + size + 2, y + size + 2 + coordinatesHeight, PANEL);
-			graphics.centeredText(font, text, (int) centerX, textY, TEXT);
+			String text = fix.map(f -> String.format(Locale.ROOT, "%.5f, %.5f", f.pos().lat(), f.pos().lon())).orElse("-");
+			graphics.centeredText(font, text, (int) centerX, rowTop + 2, TEXT);
+			rowTop += coordinatesHeight;
+		}
+		if (settings.showDirection) {
+			double heading = fix.map(PlayerLocator.Fix::heading).orElse(Double.NaN);
+			CompassTape.draw(graphics, font, x - 2, rowTop, size + 4, heading, guiScale);
 		}
 	}
 
@@ -182,12 +194,19 @@ public final class Minimap implements HudElement {
 	}
 
 	/**
+	 * Small text: one screen pixel per font pixel less than normal text (e.g. 3 instead of 4 at GUI
+	 * scale 4), never a fraction, since font pixels have to land on whole screen pixels or glyphs come
+	 * out unevenly scaled.
+	 */
+	static int smallTextPixels(int guiScale) {
+		return Math.max(1, guiScale - 1);
+	}
+
+	/**
 	 * The short source credit, small, in the bottom right corner of the minimap. Wrapped, never cut:
 	 * the sources' licenses ask for it.
 	 *
-	 * <p>Font pixels have to land on whole screen pixels, or glyphs come out unevenly scaled. So the
-	 * credit uses one screen pixel per font pixel less than normal text (e.g. 3 instead of 4 at GUI
-	 * scale 4), never a fraction, and is placed on whole screen pixels.
+	 * <p>In {@link #smallTextPixels small text}, placed on whole screen pixels.
 	 *
 	 * @return the height it takes, in GUI units
 	 */
@@ -195,7 +214,7 @@ public final class Minimap implements HudElement {
 		if (credit.isBlank()) {
 			return 0;
 		}
-		int textPixels = Math.max(1, guiScale - 1);
+		int textPixels = smallTextPixels(guiScale);
 		float scale = (float) textPixels / guiScale;
 
 		// In screen pixels, from the minimap's bottom right corner.

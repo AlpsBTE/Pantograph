@@ -86,6 +86,11 @@ public final class PantographConfig {
 		public boolean rotate = false;
 		/** Show your coordinates next to the minimap. */
 		public boolean showCoordinates = false;
+		/**
+		 * Show the real-world direction you face below the minimap. Minecraft's north isn't true north
+		 * in the BTE projection, and the difference changes from region to region.
+		 */
+		public boolean showDirection = false;
 	}
 
 	/** The WorldEdit selection on the map (sent by the server plugin). */

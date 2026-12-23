@@ -112,6 +112,15 @@ public sealed interface Message {
 	record MovePoint(int index, int fromX, int fromZ, int toX, int toZ) implements Message {}
 
 	/**
+	 * Client to server (version 6): remove one point of the player's selection, keeping its type and its other points.
+	 * The server answers with {@link PointRemoved} and sends the changed {@link Selection}.
+	 *
+	 * @param index the point's index in the last {@link Selection}
+	 * @param x, z  where the client saw that point; if it isn't there anymore, the server refuses ({@link Status#CHANGED})
+	 */
+	record RemovePoint(int index, int x, int z) implements Message {}
+
+	/**
 	 * Server to client (version 3): the answer to {@link SelectPosition} (and from version 5 to {@link MovePoint}).
 	 *
 	 * @param corner  as requested
@@ -124,6 +133,21 @@ public sealed interface Message {
 
 		public static PositionSelected failed(int corner, Status status) {
 			return new PositionSelected(corner, status, "", 0, 0, 0);
+		}
+	}
+
+	/**
+	 * Server to client (version 6): the answer to {@link RemovePoint}.
+	 *
+	 * @param corner  1 if the point was pos1, else 2
+	 * @param status  {@link Status}
+	 * @param world   the selection's world (empty unless {@link Status#OK})
+	 * @param x, y, z the removed block (0 unless {@link Status#OK})
+	 */
+	record PointRemoved(int corner, Status status, String world, int x, int y, int z) implements Message {
+
+		public static PointRemoved failed(int corner, Status status) {
+			return new PointRemoved(corner, status, "", 0, 0, 0);
 		}
 	}
 
@@ -151,7 +175,7 @@ public sealed interface Message {
 		BUSY(9),
 		/** WorldEdit refused the position (e.g. a selection limit). */
 		REFUSED(10),
-		/** {@link MovePoint}: the selection changed since the client saw it. */
+		/** {@link MovePoint}, {@link RemovePoint}: the selection changed since the client saw it. */
 		CHANGED(11),
 		/**
 		 * {@link MovePoint}: the ground there lies in another (linked) world than the selection;
@@ -207,7 +231,13 @@ public sealed interface Message {
 	}
 
 	/** A position of a {@link Selection}: pos1 ({@code primary}) or a pos2. */
-	record SelectionPoint(boolean primary, int x, int y, int z) {}
+	record SelectionPoint(boolean primary, int x, int y, int z) {
+
+		/** {@link SelectPosition#PRIMARY} for pos1, else {@link SelectPosition#SECONDARY}. */
+		public int corner() {
+			return this.primary ? SelectPosition.PRIMARY : SelectPosition.SECONDARY;
+		}
+	}
 
 	/**
 	 * Outline of a {@link Selection}. Codes from newer servers decode as {@link #UNKNOWN}, of which only the

@@ -171,6 +171,19 @@ class MessageCodecTest {
 	}
 
 	@Test
+	void removePoint() throws MalformedMessageException {
+		Message remove = new Message.RemovePoint(3, 3889578, -4676654);
+		assertEquals(remove, roundTrip(remove));
+		assertEquals("0a 0003 003b59aa ffb8a3d2".replace(" ", ""), HexFormat.of().formatHex(MessageCodec.encode(remove)));
+		Message removed = new Message.PointRemoved(2, Message.Status.OK, "Terra1", 3889578, 171, -4676654);
+		assertEquals(removed, roundTrip(removed));
+		assertEquals("0b 02 00 0006 546572726131 003b59aa 000000ab ffb8a3d2".replace(" ", ""),
+				HexFormat.of().formatHex(MessageCodec.encode(removed)));
+		Message changed = Message.PointRemoved.failed(1, Message.Status.CHANGED);
+		assertEquals(changed, roundTrip(changed));
+	}
+
+	@Test
 	void negotiation() {
 		assertEquals(2, PantographProtocol.negotiate(1, 2, 1, 2));
 		assertEquals(1, PantographProtocol.negotiate(1, 1, 1, 2), "a version 1 peer gets version 1");

@@ -10,7 +10,7 @@ public final class PantographProtocol {
 
 	/** Protocol versions this build speaks. Each side announces its range; the highest common one is used. */
 	public static final int MIN_VERSION = 1;
-	public static final int MAX_VERSION = 5;
+	public static final int MAX_VERSION = 6;
 	/** First version with {@link Message.Subscribe} and {@link Message.PlayerPositions}. */
 	public static final int VERSION_PLAYER_POSITIONS = 2;
 	/** First version with {@link Message.SelectPosition} and {@link Message.PositionSelected}. */
@@ -19,6 +19,8 @@ public final class PantographProtocol {
 	public static final int VERSION_SHOW_SELECTION = 4;
 	/** First version with {@link Message.MovePoint}. */
 	public static final int VERSION_MOVE_POINT = 5;
+	/** First version with {@link Message.RemovePoint} and {@link Message.PointRemoved}. */
+	public static final int VERSION_REMOVE_POINT = 6;
 	/** {@link Message.Welcome#version()} when the two sides have no version in common. */
 	public static final int NO_VERSION = 0;
 
@@ -31,6 +33,8 @@ public final class PantographProtocol {
 	public static final int TYPE_POSITION_SELECTED = 7;
 	public static final int TYPE_SELECTION = 8;
 	public static final int TYPE_MOVE_POINT = 9;
+	public static final int TYPE_REMOVE_POINT = 10;
+	public static final int TYPE_POINT_REMOVED = 11;
 
 	/** {@link Message.Welcome#features()} flag: the server can set WorldEdit selections ({@link Message.SelectPosition}). */
 	public static final int FEATURE_SELECTION = 1;

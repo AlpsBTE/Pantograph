@@ -79,15 +79,10 @@ public final class MessageCodec {
 					out.writeInt(select.x());
 					out.writeInt(select.z());
 				}
-				case Message.PositionSelected selected -> {
-					out.writeByte(PantographProtocol.TYPE_POSITION_SELECTED);
-					out.writeByte(selected.corner());
-					out.writeByte(selected.status().code);
-					writeString(out, selected.world());
-					out.writeInt(selected.x());
-					out.writeInt(selected.y());
-					out.writeInt(selected.z());
-				}
+				case Message.PositionSelected selected -> writeCornerResult(out, PantographProtocol.TYPE_POSITION_SELECTED,
+						selected.corner(), selected.status(), selected.world(), selected.x(), selected.y(), selected.z());
+				case Message.PointRemoved removed -> writeCornerResult(out, PantographProtocol.TYPE_POINT_REMOVED,
+						removed.corner(), removed.status(), removed.world(), removed.x(), removed.y(), removed.z());
 				case Message.Selection selection -> {
 					if (selection.points().size() > PantographProtocol.MAX_SELECTION_POINTS) {
 						throw new IllegalArgumentException("too many points: " + selection.points().size());
@@ -122,6 +117,15 @@ public final class MessageCodec {
 					out.writeInt(move.fromZ());
 					out.writeInt(move.toX());
 					out.writeInt(move.toZ());
+				}
+				case Message.RemovePoint remove -> {
+					if (remove.index() < 0 || remove.index() > 0xFFFF) {
+						throw new IllegalArgumentException("index out of range: " + remove.index());
+					}
+					out.writeByte(PantographProtocol.TYPE_REMOVE_POINT);
+					out.writeShort(remove.index());
+					out.writeInt(remove.x());
+					out.writeInt(remove.z());
 				}
 				case Message.Unknown unknown -> throw new IllegalArgumentException("Can't encode an unknown message");
 			}
@@ -206,11 +210,27 @@ public final class MessageCodec {
 				}
 				case PantographProtocol.TYPE_MOVE_POINT -> new Message.MovePoint(Short.toUnsignedInt(in.getShort()),
 						in.getInt(), in.getInt(), in.getInt(), in.getInt());
+				case PantographProtocol.TYPE_REMOVE_POINT -> new Message.RemovePoint(Short.toUnsignedInt(in.getShort()),
+						in.getInt(), in.getInt());
+				case PantographProtocol.TYPE_POINT_REMOVED -> new Message.PointRemoved(Byte.toUnsignedInt(in.get()),
+						Message.Status.of(Byte.toUnsignedInt(in.get())), readString(in), in.getInt(), in.getInt(), in.getInt());
 				default -> new Message.Unknown(type);
 			};
 		} catch (BufferUnderflowException e) {
 			throw new MalformedMessageException("message ends early (" + data.length + " bytes)");
 		}
+	}
+
+	/** PositionSelected and PointRemoved: type, corner, status, world, x, y, z. */
+	private static void writeCornerResult(DataOutputStream out, int type, int corner, Message.Status status, String world,
+			int x, int y, int z) throws IOException {
+		out.writeByte(type);
+		out.writeByte(corner);
+		out.writeByte(status.code);
+		writeString(out, world);
+		out.writeInt(x);
+		out.writeInt(y);
+		out.writeInt(z);
 	}
 
 	private static void writeVersion(DataOutputStream out, int version) throws IOException {

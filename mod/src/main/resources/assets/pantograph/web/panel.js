@@ -1,18 +1,12 @@
 // The WorldEdit panel: a port of the mod's CommandPanel. Run puts a command together from an operation and a pattern;
 // Commands and Patterns hold the saved ones, which are the game's own.
-import {get, icons, post} from './api.js';
+import {get, image, post} from './api.js';
+import {el, setTip} from './dom.js';
 import {abbreviate, displayName, elementEnd, elementStart, favoritesFirst, firstBlock, isBlankCommand, matches, patternOf, wordStart}
 	from './commandtext.js';
 
 const DELETE_CONFIRM_MILLIS = 3000;
 const TABS = ['run', 'commands', 'patterns'];
-
-/** An element with properties, and children (nothing for null). */
-export function el(tag, properties = {}, ...children) {
-	const element = Object.assign(document.createElement(tag), properties);
-	element.append(...children.filter(child => child !== null && child !== undefined));
-	return element;
-}
 
 /** The mod's 7×7 glyphs, '#' = pixel, by rows. */
 const GLYPHS = {
@@ -48,7 +42,7 @@ class Blocks {
 		this.list = blocks.map(([id]) => id);
 		this.places = new Map(blocks.map(([id, x, y]) => [id, x === undefined ? null : [x, y]]));
 		if (blocks.some(block => block.length > 1)) {
-			document.documentElement.style.setProperty('--block-icons', `url(${URL.createObjectURL(await icons())})`);
+			document.documentElement.style.setProperty('--block-icons', `url(${URL.createObjectURL(await image('icons.png'))})`);
 		}
 	}
 
@@ -227,9 +221,15 @@ export class CommandPanel {
 			const button = el('button', {onclick: () => this.#switchTab(tab)}, this.text(`tab.${tab}`));
 			button.setAttribute('aria-pressed', tab === this.tab);
 			return button;
-		}), el('button', {className: 'close', title: `${this.text('close')} (Esc)`, onclick: () => this.close()}, glyph('delete')));
+		}), el('button', {className: 'close', title: this.text('close'), onclick: () => this.close()}, glyph('delete')));
 		const body = !this.data ? [] : this.editor ? this.#editorBody() : this.tab === 'run' ? this.#runBody() : this.#savedBody();
 		this.element.replaceChildren(tabs, ...body);
+		// The label column fits the language's widest label.
+		const labels = [...this.element.querySelectorAll('.row label')];
+		const width = Math.max(0, ...labels.map(label => label.offsetWidth));
+		labels.forEach(label => {
+			label.style.width = `${width}px`;
+		});
 		if (selection && this.element.contains(focused)) {
 			focused.focus();
 			focused.setSelectionRange(...selection);
@@ -432,7 +432,7 @@ export class CommandPanel {
 		};
 		showFavorite();
 		return [
-			el('div', {className: 'row'}, el('button', {className: 'back', title: `${this.text('back')} (Esc)`, onclick: () => this.#closeEditor()}, glyph('back')),
+			el('div', {className: 'row'}, el('button', {className: 'back', title: this.text('back'), onclick: () => this.#closeEditor()}, glyph('back')),
 				this.text(`${item ? 'edit' : 'new'}_${kind}`)),
 			this.#row('name', this.name),
 			this.#row(kind === 'command' ? 'command' : 'pattern_label', this.content),
@@ -481,7 +481,7 @@ export class CommandPanel {
 		const saved = this.#savedPattern();
 		const blank = !this.pattern.value.trim();
 		this.preview.textContent = command;
-		this.preview.title = command;
+		setTip(this.preview, command);
 		this.footer.replaceChildren(this.preview,
 			this.#button(this.text('save_command'), () => this.#saveComposed(),
 				{reason: blank ? this.text('needs_pattern') : null, tooltip: this.text('save_command.tooltip')}),

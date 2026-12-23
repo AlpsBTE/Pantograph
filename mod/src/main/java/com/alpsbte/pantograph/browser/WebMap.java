@@ -5,11 +5,18 @@ import com.alpsbte.pantograph.commands.CommandLibrary;
 import com.alpsbte.pantograph.commands.WorldEditCommands;
 import com.alpsbte.pantograph.commands.WorldEditOperation;
 import com.alpsbte.pantograph.config.PantographConfig;
+import com.alpsbte.pantograph.grid.GridGeometry;
+import com.alpsbte.pantograph.journeymap.JourneyMap;
+import com.alpsbte.pantograph.journeymap.JourneyMapOverlay;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.map.MapScreen;
+import com.alpsbte.pantograph.map.PlayerHeads;
+import com.alpsbte.pantograph.map.sidebar.SettingRow;
+import com.alpsbte.pantograph.map.sidebar.SettingsSection;
 import com.alpsbte.pantograph.players.OtherPlayers;
+import com.alpsbte.pantograph.projection.BteProjection;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.selection.SelectionOverlay;
@@ -30,10 +37,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.StringUtil;
 
 /**
@@ -43,8 +52,13 @@ import net.minecraft.util.StringUtil;
  */
 final class WebMap {
 
+	/** Where a file's bytes come from. */
+	interface Source {
+		byte[] read() throws IOException;
+	}
+
 	/** A file of the page. */
-	record PageFile(String resource, String contentType) {}
+	record PageFile(String name, String contentType, Source source) {}
 
 	private static final String ASSETS = "/assets/pantograph/";
 	private static final Map<String, PageFile> PAGE = pageFiles();
@@ -54,7 +68,7 @@ final class WebMap {
 	/** The game's texts the page uses, by their translation key without "pantograph.". */
 	private static final List<String> TEXTS = List.of("map.title", "map.center", "map.zoom_in", "map.zoom_out", "sidebar.layer",
 			"map.selection_type", "map.selection_clear", "map.selection_remove_point",
-			"menu.teleport", "menu.pos1", "menu.pos2", "web.disconnected", "web.busy", "web.changed",
+			"menu.teleport", "menu.pos1", "menu.pos2", "menu.open_in", "map.sidebar", "web.disconnected", "web.busy", "web.changed",
 			"commands.panel", "commands.undo", "commands.redo", "commands.menu.header", "commands.menu.all",
 			"commands.tab.run", "commands.tab.commands", "commands.tab.patterns", "commands.close", "commands.command_header",
 			"commands.pattern_label", "commands.replace_label", "commands.with_label", "commands.thickness", "commands.thickness.tooltip",
@@ -76,19 +90,34 @@ final class WebMap {
 
 	private static Map<String, PageFile> pageFiles() {
 		Map<String, PageFile> files = new HashMap<>();
-		files.put("/", new PageFile("web/index.html", "text/html; charset=utf-8"));
-		files.put("/style.css", new PageFile("web/style.css", "text/css; charset=utf-8"));
-		for (String script : List.of("main", "view", "tiles", "api", "panel", "commandtext")) {
-			files.put("/" + script + ".js", new PageFile("web/" + script + ".js", "text/javascript; charset=utf-8"));
+		add(files, "/", "text/html; charset=utf-8", () -> asset("web/index.html"));
+		add(files, "/style.css", "text/css; charset=utf-8", () -> asset("web/style.css"));
+		for (String script : List.of("main", "view", "tiles", "api", "dom", "panel", "commandtext", "sidebar", "overlays", "tooltip")) {
+			add(files, "/" + script + ".js", "text/javascript; charset=utf-8", () -> asset("web/" + script + ".js"));
 		}
 		for (String icon : List.of("undo", "redo", "zoom_in", "zoom_out", "center", "sidebar", "commands", "selection_type", "selection_clear",
 				"selection_remove_point")) {
-			files.put("/icon/" + icon + ".png", new PageFile("textures/gui/sprites/icon/" + icon + ".png", "image/png"));
+			addIcon(files, icon, () -> asset("textures/gui/sprites/icon/" + icon + ".png"));
 		}
 		for (String marker : List.of("player_arrow", "player_dot")) {
-			files.put("/icon/" + marker + ".png", new PageFile("textures/gui/" + marker + ".png", "image/png"));
+			addIcon(files, marker, () -> asset("textures/gui/" + marker + ".png"));
 		}
+		for (String button : List.of("button", "button_highlighted", "button_disabled")) {
+			addIcon(files, button, () -> GameTextures.read("textures/gui/sprites/widget/" + button + ".png"));
+		}
+		for (String part : List.of("background", "frame")) {
+			addIcon(files, "tooltip_" + part, () -> GameTextures.read("textures/gui/sprites/tooltip/" + part + ".png"));
+		}
+		add(files, "/font.ttf", "font/ttf", GameTextures::font);
 		return Map.copyOf(files);
+	}
+
+	private static void add(Map<String, PageFile> files, String path, String contentType, Source source) {
+		files.put(path, new PageFile(path, contentType, source));
+	}
+
+	private static void addIcon(Map<String, PageFile> files, String name, Source source) {
+		add(files, "/icon/" + name + ".png", "image/png", source);
 	}
 
 	/** The page's file at a path, or null. */
@@ -96,10 +125,11 @@ final class WebMap {
 		return PAGE.get(path);
 	}
 
-	static byte[] read(PageFile file) throws IOException {
-		try (InputStream in = WebMap.class.getResourceAsStream(ASSETS + file.resource())) {
+	/** A file of the mod's assets. */
+	private static byte[] asset(String path) throws IOException {
+		try (InputStream in = WebMap.class.getResourceAsStream(ASSETS + path)) {
 			if (in == null) {
-				throw new IOException("Missing " + file.resource());
+				throw new IOException("Missing " + path);
 			}
 			return in.readAllBytes();
 		}
@@ -190,8 +220,12 @@ final class WebMap {
 		return json;
 	}
 
-	/** What changes while playing: the player, the others, the selection and the notice. */
-	static JsonObject state() {
+	/**
+	 * What changes while playing: the player, the others, the selection and the notice.
+	 *
+	 * @param center where the page looks, or null
+	 */
+	static JsonObject state(GeoPos center) {
 		Minecraft minecraft = Minecraft.getInstance();
 		JsonObject json = new JsonObject();
 		float tickProgress = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true);
@@ -207,15 +241,42 @@ final class WebMap {
 		}
 
 		JsonArray players = new JsonArray();
-		if (Pantograph.config().players.show) {
+		PantographConfig.Players playerSettings = Pantograph.config().players;
+		if (playerSettings.show) {
 			for (OtherPlayers.Entry other : OtherPlayers.current(minecraft, tickProgress)) {
 				JsonObject entry = position(other.pos());
 				entry.addProperty("id", other.id().toString());
-				entry.addProperty("name", other.name());
+				entry.addProperty("skin", GameTextures.skinKey(other.id()));
+				if (playerSettings.showNames) {
+					entry.add("name", runs(PlayerHeads.nameOf(other, playerSettings)));
+				}
+				entry.addProperty("tooltip", lines(MapScreen.playerTooltip(other)));
 				players.add(entry);
 			}
 		}
 		json.add("players", players);
+		json.addProperty("headSize", playerSettings.headSize);
+		json.addProperty("namesAbove", playerSettings.namePosition == PantographConfig.Players.NamePosition.ABOVE);
+
+		if (center != null && ProjectionContext.available()) {
+			json.add("blocks", blocksAround(center));
+		}
+		PantographConfig.Grid grid = Pantograph.config().grid;
+		if (grid.show) {
+			JsonObject entry = new JsonObject();
+			entry.addProperty("blocks", grid.type == PantographConfig.Grid.Type.BLOCKS);
+			entry.addProperty("contrast", grid.color == PantographConfig.Grid.Color.CONTRAST);
+			entry.addProperty("color", color(grid.color.rgb()));
+			entry.addProperty("opacity", grid.opacity / 100.0);
+			entry.addProperty("lineWidth", grid.lineWidth);
+			json.add("grid", entry);
+		}
+		if (Pantograph.config().journeyMap.show && JourneyMap.installed()) {
+			JsonObject entry = new JsonObject();
+			entry.addProperty("opacity", Pantograph.config().journeyMap.opacity / 100.0);
+			json.add("journeyMap", entry);
+		}
+		json.addProperty("settings", settings().get("revision").getAsInt());
 
 		WorldEditSelection.Placed placed = Pantograph.config().selection.show ? WorldEditSelection.placed() : null;
 		if (placed != null) {
@@ -238,10 +299,94 @@ final class WebMap {
 		return json;
 	}
 
+	/** A text as [[text, colour or null]]. */
+	private static JsonArray runs(Component text) {
+		JsonArray runs = new JsonArray();
+		text.visit((style, part) -> {
+			JsonArray run = new JsonArray();
+			run.add(part);
+			run.add(style.getColor() == null ? null : color(style.getColor().getValue()));
+			runs.add(run);
+			return Optional.empty();
+		}, Style.EMPTY);
+		return runs;
+	}
+
+	private static String lines(List<Component> text) {
+		return String.join("\n", text.stream().map(Component::getString).toList());
+	}
+
+	private static String color(int rgb) {
+		return String.format(Locale.ROOT, "#%06x", rgb & 0xFFFFFF);
+	}
+
+	/**
+	 * Where Minecraft's blocks are around a spot, as {@link GridGeometry} has it: a chunk corner {x, z} and the positions
+	 * of it, of the next one along X and of the next one along Z. Null outside the projection.
+	 */
+	private static JsonObject blocksAround(GeoPos center) {
+		BteProjection projection = ProjectionContext.projection();
+		try {
+			double[] block = projection.fromGeo(center);
+			long x = GridGeometry.chunkCorner(block[0]);
+			long z = GridGeometry.chunkCorner(block[1]);
+			GeoPos[] corners = projection.corners(x, z, GridGeometry.CHUNK);
+			JsonObject json = new JsonObject();
+			json.addProperty("x", x);
+			json.addProperty("z", z);
+			json.add("origin", position(corners[0]));
+			json.add("alongX", position(corners[1]));
+			json.add("alongZ", position(corners[2]));
+			return json;
+		} catch (OutOfProjectionBoundsException e) {
+			return null;
+		}
+	}
+
+	// The sidebar's settings: the game's own, so changing them here changes them there
+
+	/** The JourneyMap status is about what this page has found, not the game's own map. */
+	private static List<SettingsSection> sections() {
+		return MapScreen.settings(() -> JourneyMapOverlay.status(WebJourneyMap.count()));
+	}
+
+	/** The sections with their rows, and a revision that changes with them. */
+	static JsonObject settings() {
+		JsonArray sections = new JsonArray();
+		for (SettingsSection section : sections()) {
+			JsonObject entry = new JsonObject();
+			entry.addProperty("id", section.id());
+			entry.addProperty("title", section.title().getString());
+			JsonArray rows = new JsonArray();
+			for (SettingRow row : section.rows()) {
+				rows.add(row.describe());
+			}
+			entry.add("rows", rows);
+			sections.add(entry);
+		}
+		JsonObject json = new JsonObject();
+		json.add("sections", sections);
+		json.addProperty("revision", sections.hashCode());
+		return json;
+	}
+
+	/** Changes a setting, as {@link SettingRow#change}. @return the settings then, or null if there is no such row */
+	static JsonObject changeSetting(String sectionId, int row, int change) {
+		for (SettingsSection section : sections()) {
+			if (section.id().equals(sectionId) && row >= 0 && row < section.rows().size()) {
+				section.rows().get(row).change(change);
+				JsonObject json = settings();
+				json.addProperty("ok", true);
+				return json;
+			}
+		}
+		return null;
+	}
+
 	private static JsonObject selection(WorldEditSelection.Placed placed) {
 		PantographConfig.Selection settings = Pantograph.config().selection;
 		JsonObject json = new JsonObject();
-		json.addProperty("color", String.format("#%06x", settings.color.rgb() & 0xFFFFFF));
+		json.addProperty("color", color(settings.color.rgb()));
 		json.addProperty("fill", settings.fill);
 		json.addProperty("otherWorld", placed.inOtherWorld());
 		json.addProperty("closed", placed.closed());
@@ -257,7 +402,7 @@ final class WebMap {
 			entry.addProperty("primary", marker.point().primary());
 			entry.addProperty("x", marker.point().x());
 			entry.addProperty("z", marker.point().z());
-			entry.addProperty("tooltip", String.join("\n", SelectionOverlay.tooltip(marker).stream().map(Component::getString).toList()));
+			entry.addProperty("tooltip", lines(SelectionOverlay.tooltip(marker)));
 			markers.add(entry);
 		}
 		json.add("markers", markers);

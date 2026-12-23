@@ -17,6 +17,10 @@ public class SettingsSection extends SidebarSection {
 		this.rows = rows;
 	}
 
+	public List<SettingRow> rows() {
+		return this.rows;
+	}
+
 	@Override
 	public int contentHeight(Font font, int width) {
 		int height = 2 * PADDING;

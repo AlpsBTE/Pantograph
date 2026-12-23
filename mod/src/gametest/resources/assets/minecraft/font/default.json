@@ -1,0 +1,6 @@
+{
+	"providers": [
+		{"type": "space", "advances": {"\uf800": -3276.7}},
+		{"type": "bitmap", "file": "minecraft:font/pantograph/badge.png", "height": 7, "ascent": 7, "chars": ["\ue130"]}
+	]
+}

@@ -1,5 +1,7 @@
 package com.alpsbte.pantograph.map;
 
+import com.alpsbte.pantograph.config.PantographConfig;
+import com.alpsbte.pantograph.players.OtherPlayers;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -40,6 +42,11 @@ public final class PlayerHeads {
 		ClientPacketListener connection = client.getConnection();
 		PlayerInfo info = connection == null ? null : connection.getPlayerInfo(id);
 		return info != null ? client.gui.hud.getTabList().getNameForDisplay(info) : Component.literal(name);
+	}
+
+	/** What a player is called on the full map. */
+	public static Component nameOf(OtherPlayers.Entry player, PantographConfig.Players settings) {
+		return settings.displayNames ? displayNameOf(player.id(), player.name()) : Component.literal(player.name());
 	}
 
 	/** Side length in screen pixels for a head of about {@code size} GUI pixels: a multiple of 8. */

@@ -4,18 +4,27 @@ import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.browser.BrowserBridge;
 import com.alpsbte.pantograph.commands.CommandLibrary;
 import com.alpsbte.pantograph.commands.WorldEditOperation;
+import com.alpsbte.pantograph.config.PantographConfig;
+import com.alpsbte.pantograph.location.ProjectionContext;
+import com.alpsbte.pantograph.players.OtherPlayers;
 import com.alpsbte.pantograph.projection.GeoPos;
+import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.server.ServerChannel;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.awt.Font;
+import java.awt.FontFormatException;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -43,6 +52,8 @@ public final class WebMapGameTest implements FabricClientGameTest {
 			context.waitFor(client -> ServerChannel.serverPlugin() != null, 100);
 			context.runOnClient(client -> {
 				Pantograph.selectLayer(Pantograph.layers().get(com.alpsbte.pantograph.tiles.MapLayers.OSM));
+				// Other tests change it.
+				Pantograph.config().grid = new PantographConfig.Grid();
 				Pantograph.library().commands.clear();
 				Pantograph.library().commands.addAll(CommandLibrary.defaults().commands);
 				Pantograph.library().patterns.clear();
@@ -61,6 +72,8 @@ public final class WebMapGameTest implements FabricClientGameTest {
 			this.panel(context);
 			this.library(context);
 			this.selectionTools(context);
+			this.settings(context);
+			this.players(context);
 			this.browser(context);
 			Pantograph.LOGGER.info("Game test: browser map answered as expected on port {}", port);
 		} finally {
@@ -74,12 +87,15 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		HttpResponse<String> page = this.send(context, HttpRequest.newBuilder(URI.create(this.origin + "/")).GET().build());
 		expect(page.statusCode() == 200 && page.body().contains("main.js")
 				&& page.headers().firstValue("Content-Security-Policy").orElse("").contains("frame-ancestors 'none'"), "the page", page);
-		for (String file : new String[] {"style.css", "main.js", "view.js", "tiles.js", "api.js", "panel.js", "commandtext.js", "icon/commands.png",
+		for (String file : new String[] {"style.css", "main.js", "view.js", "tiles.js", "api.js", "panel.js", "commandtext.js", "sidebar.js", "overlays.js", "tooltip.js",
+				"dom.js", "font.ttf", "icon/tooltip_background.png", "icon/tooltip_frame.png",
+				"icon/button.png", "icon/button_highlighted.png", "icon/button_disabled.png", "icon/commands.png",
 				"icon/selection_type.png", "icon/selection_clear.png", "icon/selection_remove_point.png", "icon/undo.png", "icon/redo.png", "icon/zoom_in.png",
 				"icon/zoom_out.png", "icon/center.png", "icon/sidebar.png", "icon/player_arrow.png", "icon/player_dot.png"}) {
 			HttpResponse<String> response = this.send(context, HttpRequest.newBuilder(URI.create(this.origin + "/" + file)).GET().build());
 			expect(response.statusCode() == 200, file, response);
 		}
+		this.font(context);
 		JsonObject info = json(this.get(context, "/v1/map/info"));
 		expect(info.getAsJsonArray("layers").size() >= 6 && info.getAsJsonObject("texts").get("menu.pos1").getAsString().equals("Set pos1"),
 				"info: " + info, null);
@@ -87,6 +103,19 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		expect(this.get(context, "/v1/map/tiles/nope/1/0/0").statusCode() == 404, "unknown layer", null);
 		expect(this.get(context, "/v1/map/tiles/osm/1/2/0").statusCode() == 404, "tile outside the map", null);
 		expect(this.get(context, "/v1/map/tiles/osm/40/0/0").statusCode() == 404, "tile too deep", null);
+	}
+
+	/** The game tests' own assets add symbols to the font, like a server's resource pack: the letters must stay. */
+	private void font(ClientGameTestContext context) {
+		HttpRequest request = HttpRequest.newBuilder(URI.create(this.origin + "/font.ttf")).GET().build();
+		var response = this.http.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
+		context.waitFor(client -> response.isDone(), 20 * 15);
+		try {
+			Font font = Font.createFont(Font.TRUETYPE_FONT, new ByteArrayInputStream(response.join().body()));
+			expect(font.canDisplayUpTo("Teleport 0123 äöüß \ue130\uf800") == -1, "the font has letters and the pack's symbols", null);
+		} catch (FontFormatException | IOException e) {
+			throw new AssertionError("The font can't be read", e);
+		}
 	}
 
 	/** Neither other pages, nor extensions, nor requests without an origin may use the map's own requests. */
@@ -215,6 +244,50 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		this.waitForState(context, "both corners again", state -> state.getAsJsonObject("selection").getAsJsonArray("markers").size() == 2);
 	}
 
+	/** The sidebar's settings, and the grid they turn on. */
+	private void settings(ClientGameTestContext context) {
+		JsonArray sections = json(this.get(context, "/v1/map/settings")).getAsJsonArray("sections");
+		JsonObject grid = null;
+		for (var section : sections) {
+			if (section.getAsJsonObject().get("id").getAsString().equals("grid")) {
+				grid = section.getAsJsonObject();
+			}
+		}
+		expect(sections.size() >= 4 && grid != null && grid.getAsJsonArray("rows").size() == 6, "settings: " + sections, null);
+		String center = "?lat=" + VIENNA.lat() + "&lon=" + VIENNA.lon();
+		JsonObject before = json(this.get(context, "/v1/map/state" + center));
+		expect(!before.has("grid") && before.getAsJsonObject("blocks").get("x").getAsLong() % 16 == 0, "no grid yet: " + before, null);
+		JsonObject changed = json(this.post(context, "/v1/map/settings/change", "{\"section\":\"grid\",\"row\":0,\"change\":1}"));
+		expect(changed.get("ok").getAsBoolean() && context.computeOnClient(client -> Pantograph.config().grid.show), "the grid turned on", null);
+		JsonObject after = json(this.get(context, "/v1/map/state" + center));
+		expect(after.has("grid") && after.get("settings").equals(changed.get("revision")) && !after.get("settings").equals(before.get("settings")),
+				"the grid: " + after, null);
+		this.post(context, "/v1/map/settings/change", "{\"section\":\"grid\",\"row\":0,\"change\":0}");
+		expect(this.post(context, "/v1/map/settings/change", "{\"section\":\"grid\",\"row\":99,\"change\":0}").statusCode() == 404, "no such row", null);
+	}
+
+	private void players(ClientGameTestContext context) {
+		context.runOnClient(client -> somebodyElse());
+		JsonObject player = this.waitForState(context, "another player", state -> state.getAsJsonArray("players").size() == 1)
+				.getAsJsonArray("players").get(0).getAsJsonObject();
+		expect(player.get("name").toString().equals("[[\"Somebody\",null]]") && player.get("tooltip").getAsString().startsWith("Somebody\n"),
+				"player: " + player, null);
+		HttpResponse<String> head = this.get(context, "/v1/map/heads/" + player.get("id").getAsString());
+		expect(head.statusCode() == 200 && head.headers().firstValue("Content-Type").orElse("").equals("image/png"), "their head", head);
+		expect(this.get(context, "/v1/map/heads/nobody").statusCode() == 400, "a head without an id", null);
+	}
+
+	/** Another player near Vienna's centre, as the server's plugin would report them. */
+	private static void somebodyElse() {
+		try {
+			double[] at = ProjectionContext.projection().fromGeo(new GeoPos(48.2088, 16.3722));
+			OtherPlayers.update(new Message.PlayerPositions(java.util.List.of(
+					new Message.PlayerPosition(new UUID(1, 2), "Somebody", "Terra1", at[0], at[1], 171))));
+		} catch (OutOfProjectionBoundsException e) {
+			throw new AssertionError(e);
+		}
+	}
+
 	private void browser(ClientGameTestContext context) {
 		String command = System.getenv("PANTOGRAPH_GAMETEST_BROWSER");
 		if (command == null || command.isBlank()) {
@@ -222,7 +295,10 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		}
 		try {
 			Process process = new ProcessBuilder(command, this.origin + "/").inheritIO().start();
-			context.waitFor(client -> !process.isAlive(), 20 * 120);
+			context.waitFor(client -> {
+				somebodyElse(); // they are forgotten after a while
+				return !process.isAlive();
+			}, 20 * 120);
 			expect(process.exitValue() == 0, "the browser test failed", null);
 		} catch (IOException e) {
 			throw new AssertionError(e);

@@ -10,12 +10,9 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.GuiItemAtlas;
 import net.minecraft.client.renderer.item.TrackingItemStackRenderState;
@@ -39,16 +36,18 @@ final class BlockIcons {
 	 */
 	record Sheet(JsonObject index, byte[] png) {}
 
-	private static Sheet sheet = null;
+	private static volatile Sheet sheet = null;
 
 	private BlockIcons() {}
 
 	/** Draws the icons if that hasn't been done. Blocks for a few frames; not on the render thread. */
 	static synchronized Sheet get() {
-		if (sheet == null) {
+		Sheet current = sheet;
+		if (current == null) {
 			List<Blocks.Entry> blocks = BrowserBridge.onGame(Blocks::all);
 			try {
-				sheet = draw(blocks);
+				current = draw(blocks);
+				sheet = current;
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 				return index(blocks, new int[blocks.size()][], null);
@@ -58,11 +57,11 @@ final class BlockIcons {
 				return index(blocks, new int[blocks.size()][], null);
 			}
 		}
-		return sheet;
+		return current;
 	}
 
-	/** Draws them again when next asked for. */
-	static synchronized void clear() {
+	/** Draws them again when next asked for. Not synchronized: {@link #get} waits for the render thread, which calls this. */
+	static void clear() {
 		sheet = null;
 	}
 
@@ -91,9 +90,7 @@ final class BlockIcons {
 				read(texture[0], image);
 				return null;
 			});
-			ByteArrayOutputStream png = new ByteArrayOutputStream();
-			ImageIO.write(image.get(READ_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS), "png", png);
-			return index(blocks, places, png.toByteArray());
+			return index(blocks, places, GameTextures.png(image.get(READ_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)));
 		} finally {
 			BrowserBridge.onGame(() -> {
 				atlas.close();

@@ -6,6 +6,7 @@ import com.alpsbte.pantograph.map.sidebar.SettingRow;
 import com.alpsbte.pantograph.map.sidebar.SettingsSection;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Supplier;
 import net.minecraft.network.chat.Component;
 
 /** The sidebar's "JourneyMap" section, only there with JourneyMap installed. Every change is saved right away. */
@@ -15,7 +16,8 @@ public final class JourneyMapSection {
 
 	private JourneyMapSection() {}
 
-	public static SettingsSection create() {
+	/** @param status what its map shows, or why nothing */
+	public static SettingsSection create(Supplier<Component> status) {
 		return new SettingsSection("journeymap", Component.translatable("pantograph.sidebar.journeymap"), List.of(
 				new SettingRow.Toggle(Component.translatable("pantograph.journeymap.show"),
 						() -> settings().show, value -> {
@@ -34,7 +36,7 @@ public final class JourneyMapSection {
 						() -> settings().type, value -> change(() -> settings().type = value)),
 				new SettingRow.Toggle(Component.translatable("pantograph.journeymap.minimap"),
 						() -> settings().onMinimap, value -> change(() -> settings().onMinimap = value)),
-				new SettingRow.Info(JourneyMapOverlay::status)));
+				new SettingRow.Info(status)));
 	}
 
 	private static PantographConfig.JourneyMap settings() {

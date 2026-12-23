@@ -29,10 +29,13 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -92,6 +95,9 @@ public final class Pantograph implements ClientModInitializer {
 		}));
 		// Street View sync eases the camera every frame.
 		LevelRenderEvents.END_MAIN.register(context -> StreetViewSync.frame(Minecraft.getInstance()));
+		// The browser map's font and icons are drawn from the resource packs.
+		ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(Identifier.fromNamespaceAndPath(MOD_ID, "browser_map"),
+				(ResourceManagerReloadListener) manager -> BrowserBridge.resourcesReloaded());
 		// The browser extension's way in; started once the game runs, so requests find a render thread.
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> BrowserBridge.configure(config.browser));
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {

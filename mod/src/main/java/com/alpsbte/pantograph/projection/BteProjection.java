@@ -36,6 +36,11 @@ public final class BteProjection {
 		return new GeoPos(lonLat[1], lonLat[0]);
 	}
 
+	/** Where a square of blocks is: its corner at x/z, and the ones {@code size} further along X and along Z. */
+	public GeoPos[] corners(double x, double z, double size) throws OutOfProjectionBoundsException {
+		return new GeoPos[] {this.toGeo(x, z), this.toGeo(x + size, z), this.toGeo(x, z + size)};
+	}
+
 	/** lat/lon → Minecraft {X, Z}. */
 	public double[] fromGeo(GeoPos pos) throws OutOfProjectionBoundsException {
 		// terracore's own range check lets NaN through.

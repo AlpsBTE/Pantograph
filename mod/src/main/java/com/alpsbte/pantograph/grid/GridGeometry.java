@@ -27,16 +27,22 @@ public record GridGeometry(long originX, long originZ, double x0, double y0, dou
 	public static Optional<GridGeometry> at(MapView view, BteProjection projection) {
 		try {
 			double[] center = projection.fromGeo(view.center());
-			long originX = Math.floorDiv((long) Math.floor(center[0]), CHUNK) * CHUNK;
-			long originZ = Math.floorDiv((long) Math.floor(center[1]), CHUNK) * CHUNK;
-			double[] p0 = screen(view, projection, originX, originZ);
-			double[] px = screen(view, projection, originX + CHUNK, originZ);
-			double[] pz = screen(view, projection, originX, originZ + CHUNK);
+			long originX = chunkCorner(center[0]);
+			long originZ = chunkCorner(center[1]);
+			GeoPos[] corners = projection.corners(originX, originZ, CHUNK);
+			double[] p0 = view.toScreen(corners[0]);
+			double[] px = view.toScreen(corners[1]);
+			double[] pz = view.toScreen(corners[2]);
 			return Optional.of(new GridGeometry(originX, originZ, p0[0], p0[1],
 					(px[0] - p0[0]) / CHUNK, (px[1] - p0[1]) / CHUNK, (pz[0] - p0[0]) / CHUNK, (pz[1] - p0[1]) / CHUNK));
 		} catch (OutOfProjectionBoundsException e) {
 			return Optional.empty();
 		}
+	}
+
+	/** The first block of the chunk a coordinate is in. */
+	public static long chunkCorner(double block) {
+		return Math.floorDiv((long) Math.floor(block), CHUNK) * CHUNK;
 	}
 
 	/** Exact view position of a block coordinate (through both projections). */

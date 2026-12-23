@@ -1,9 +1,13 @@
 // The map in the browser: shows what the mod reports about the game, and sends back what is done on the map.
-import {ApiError, get, post} from './api.js';
+import {ApiError, get, image, post} from './api.js';
 import {MapView} from './view.js';
 import {TileStore} from './tiles.js';
 import {CommandPanel} from './panel.js';
 import {patternOf} from './commandtext.js';
+import {el, setTip} from './dom.js';
+import {setMapTip} from './tooltip.js';
+import {Settings, section} from './sidebar.js';
+import {BlockGeometry, JourneyMapRegions, drawGrid} from './overlays.js';
 
 const POLL_MILLIS = 100;
 const RECONNECT_MILLIS = 1000;
@@ -14,8 +18,12 @@ const KEY_ZOOM_STEP = 1;
 const ARROW_SIZE = 40;
 const HOVER_RADIUS = 9;
 const LINE_WIDTH = 2;
+const GUI_SCALE = 2;
 const SCALE_BAR_MAX = 160;
+const NOTICE_GAP = 16;
 const EDGE = '#101010';
+const EDGE_ALPHA = 0.69;
+const CTRL = navigator.platform.startsWith('Mac') ? 'Cmd' : 'Ctrl';
 
 const $ = id => document.getElementById(id);
 const canvas = $('map');
@@ -43,6 +51,13 @@ let failure = null;
 const ratio = () => window.devicePixelRatio || 1;
 const text = key => info?.texts[key] ?? '';
 
+/** Writing the same text again would still count as a change to the page. */
+function setText(element, value) {
+	if (element.textContent !== value) {
+		element.textContent = value;
+	}
+}
+
 // Drawing: only when something changed.
 
 let drawQueued = false;
@@ -58,6 +73,8 @@ function redraw() {
 
 const tiles = new TileStore(redraw);
 const panel = new CommandPanel($('panel'), text, act);
+const settings = new Settings($('settings'), act);
+const journeyMap = new JourneyMapRegions(redraw);
 
 function draw() {
 	if (!view) {
@@ -81,6 +98,13 @@ function draw() {
 	const fallback = info.layers.find(other => other.id === layer.fallback);
 	const shown = tiles.draw(context, view, layer, fallback);
 
+	const geometry = state.blocks && new BlockGeometry(view, state.blocks);
+	if (geometry && state.journeyMap) {
+		journeyMap.draw(context, view, geometry, state.journeyMap.opacity);
+	}
+	if (geometry && state.grid) {
+		drawGrid(context, geometry, state.grid);
+	}
 	drawSelection();
 	drawPlayers();
 	if (player) {
@@ -91,7 +115,7 @@ function draw() {
 	}
 	updateScale();
 	const credits = [layer, fallback].filter(other => shown.has(other) || other === layer && shown.size === 0);
-	$('credits').textContent = credits.map(other => other.attribution).filter(Boolean).join(' | ');
+	setText($('credits'), credits.map(other => other.attribution).filter(Boolean).join(' | '));
 	$('center').setAttribute('aria-pressed', follow);
 }
 
@@ -145,20 +169,64 @@ function drawPlayer(player) {
 	context.restore();
 }
 
+/** Players' heads by id: {skin, bitmap}. */
+const heads = new Map();
+
+/** The player's head, asked for when it is new or has changed; until then the last one, or null. */
+function headOf({id, skin}) {
+	const head = heads.get(id);
+	if (head?.skin !== skin) {
+		const next = {skin, bitmap: head?.bitmap ?? null};
+		heads.set(id, next);
+		image(`heads/${id}`).then(createImageBitmap).then(bitmap => {
+			next.bitmap = bitmap;
+			redraw();
+		}).catch(error => console.debug(`Head of ${id}: ${error.message}`));
+	}
+	return heads.get(id).bitmap;
+}
+
+/** A head's side in canvas pixels: whole pixels per skin pixel. The game's sizes are in GUI pixels. */
+const headSide = () => Math.max(1, Math.round((state.headSize ?? 12) * GUI_SCALE * ratio() / 8)) * 8;
+
 function drawPlayers() {
-	const scale = ratio();
-	context.font = `${12 * scale}px system-ui, sans-serif`;
-	context.textAlign = 'center';
-	context.textBaseline = 'top';
+	const u = GUI_SCALE * ratio();
+	const side = headSide();
+	context.font = `${8 * u}px Minecraft, system-ui, sans-serif`;
+	context.textAlign = 'left';
+	context.textBaseline = 'alphabetic';
 	for (const player of state.players) {
 		const [x, y] = view.toScreen(player);
-		square(x, y, 5 * scale, 2 * scale, '#4a90e2', EDGE);
-		const width = context.measureText(player.name).width + 6 * scale;
-		context.fillStyle = 'rgba(0, 0, 0, .63)';
-		context.fillRect(x - width / 2, y + 9 * scale, width, 17 * scale);
-		context.fillStyle = '#ffffff';
-		context.fillText(player.name, x, y + 11 * scale);
+		const left = Math.round(x - side / 2);
+		const top = Math.round(y - side / 2);
+		context.fillStyle = 'rgba(0, 0, 0, .75)';
+		context.fillRect(left - 1, top - 1, side + 2, side + 2);
+		const head = headOf(player);
+		if (head) {
+			context.imageSmoothingEnabled = false;
+			context.drawImage(head, left, top, side, side);
+			context.imageSmoothingEnabled = true;
+		}
+		if (player.name) {
+			const width = player.name.reduce((sum, [part]) => sum + context.measureText(part).width, 0);
+			let textX = Math.round(x - width / 2);
+			const textY = Math.round(state.namesAbove ? top - 11 * u : top + side + 2 * u);
+			context.fillStyle = 'rgba(0, 0, 0, .56)';
+			context.fillRect(textX - 2 * u, textY - u, width + 3 * u, 10 * u);
+			for (const [part, color] of player.name) {
+				context.fillStyle = color ?? '#ffffff';
+				context.fillText(part, textX, textY + 7 * u);
+				textX += context.measureText(part).width;
+			}
+		}
 	}
+}
+
+function playerAt(x, y) {
+	return state.players.findLast(player => {
+		const [px, py] = view.toScreen(player);
+		return Math.max(Math.abs(px - x), Math.abs(py - y)) <= headSide() / 2;
+	}) ?? null;
 }
 
 function square(x, y, half, border, fill, edge) {
@@ -196,7 +264,10 @@ function drawSelection() {
 		context.lineJoin = 'miter';
 		context.strokeStyle = EDGE;
 		context.lineWidth = (LINE_WIDTH + 2) * scale;
+		context.save();
+		context.globalAlpha *= EDGE_ALPHA;
 		context.stroke(path);
+		context.restore();
 		context.strokeStyle = selection.color;
 		context.lineWidth = LINE_WIDTH * scale;
 		context.stroke(path);
@@ -226,7 +297,7 @@ function updateScale() {
 	let meters = 10 ** Math.floor(Math.log10(max));
 	meters *= meters * 5 <= max ? 5 : meters * 2 <= max ? 2 : 1;
 	$('scale-bar').style.width = `${Math.round(meters / perPixel)}px`;
-	$('scale-label').textContent = meters >= 1000 ? `${meters / 1000} km` : `${meters} m`;
+	setText($('scale-label'), meters >= 1000 ? `${meters / 1000} km` : `${meters} m`);
 }
 
 // The game's state
@@ -238,7 +309,8 @@ async function poll() {
 			start(await get('map/info'));
 		}
 		const asked = performance.now();
-		state = await get('map/state');
+		const {lat, lon} = view.width ? view.fromScreen(view.width / 2, view.height / 2) : {};
+		state = await get(lat === undefined ? 'map/state' : `map/state?lat=${lat}&lon=${lon}`);
 		problem = null;
 		movePlayer(state.player);
 		if (preview?.doneAt && preview.doneAt < asked) {
@@ -256,12 +328,16 @@ async function poll() {
 		wait = RECONNECT_MILLIS;
 	}
 	updateNotice();
-	setAvailable($('undo'), text('commands.undo'), state.undo);
-	setAvailable($('redo'), text('commands.redo'), state.redo);
+	setAvailable($('undo'), text('commands.undo'), state.undo, `${CTRL}+Z`);
+	setAvailable($('redo'), text('commands.redo'), state.redo, `${CTRL}+Shift+Z`);
 	setAvailable($('selection-type'), text('map.selection_type'), state.selectionType);
-	setAvailable($('selection-clear'), `${text('map.selection_clear')} (C)`, state.selectionType);
-	setAvailable($('selection-remove-point'), `${text('map.selection_remove_point')} (Backspace)`, state.removePoint);
+	setAvailable($('selection-clear'), text('map.selection_clear'), state.selectionType, 'C');
+	setAvailable($('selection-remove-point'), text('map.selection_remove_point'), state.removePoint, 'Backspace');
 	panel.update(state);
+	settings.update(state.settings);
+	if (!state.journeyMap && journeyMap.folder) {
+		journeyMap.clear();
+	}
 	updateHover();
 	redraw();
 	setTimeout(poll, wait);
@@ -272,27 +348,41 @@ function updateNotice() {
 		failure = null;
 	}
 	const notice = problem ? {text: problem, error: true} : failure ? {text: failure.text, error: true} : state.notice ?? (state.unavailable && {text: state.unavailable});
-	$('notice').hidden = !notice;
+	const element = $('notice');
+	// The text stays while it fades out.
+	element.classList.toggle('gone', !notice);
 	if (notice) {
-		$('notice').textContent = notice.text;
-		$('notice').classList.toggle('error', Boolean(notice.error));
+		setText(element, notice.text);
+		element.classList.toggle('error', Boolean(notice.error));
+		placeNotice(element);
 	}
 }
 
+/** Between the buttons of the top row; if it doesn't fit there, below them (and the panel). */
+function placeNotice(element) {
+	const left = $('redo').getBoundingClientRect().right + NOTICE_GAP;
+	const right = $('sidebar-toggle').getBoundingClientRect().left - NOTICE_GAP;
+	const width = element.offsetWidth;
+	const fits = width <= right - left;
+	const x = (innerWidth - width) / 2;
+	element.style.left = `${Math.round(fits ? Math.max(left, Math.min(x, right - width)) : Math.max(0, x))}px`;
+	const under = panel.isOpen ? $('panel') : $('toolbar');
+	element.style.top = fits ? '' : `${under.getBoundingClientRect().bottom + NOTICE_GAP / 2}px`;
+}
+
 /** Shows a button as usable, or says why it isn't. */
-function setAvailable(button, name, availability) {
+function setAvailable(button, name, availability, key) {
 	const enabled = Boolean(availability?.enabled);
 	button.setAttribute('aria-disabled', !enabled);
-	button.title = availability?.reason ? `${name}\n${availability.reason}` : name;
+	setTip(button, availability?.reason ? `${name}\n${availability.reason}` : name, key);
 }
 
 /** With the layers and texts, on the first connection and after each reconnection. */
 function start(newInfo) {
 	info = newInfo;
 	document.title = `${text('map.title')} - Pantograph`;
-	$('layers-title').textContent = text('sidebar.layer');
-	for (const [id, key] of [['zoom-in', 'map.zoom_in'], ['zoom-out', 'map.zoom_out'], ['center', 'map.center'], ['commands', 'commands.panel'], ['sidebar-toggle', 'sidebar.layer']]) {
-		$(id).title = text(key);
+	for (const [id, key, shortcut] of [['zoom-in', 'map.zoom_in', '+'], ['zoom-out', 'map.zoom_out', '-'], ['center', 'map.center'], ['commands', 'commands.panel'], ['sidebar-toggle', 'map.sidebar']]) {
+		setTip($(id), text(key), shortcut);
 	}
 	const zoom = view?.zoom ?? (Number(localStorage.getItem('zoom')) || info.defaultZoom);
 	const old = view;
@@ -302,6 +392,7 @@ function start(newInfo) {
 		view.centerY = old.centerY;
 	}
 	tiles.clear();
+	settings.revision = null;
 	// The page has its own layer: another screen may want another map.
 	const wanted = localStorage.getItem('layer') ?? info.layer;
 	layer = info.layers.find(other => other.id === wanted) ?? info.layers[0];
@@ -309,17 +400,10 @@ function start(newInfo) {
 }
 
 function showLayers() {
-	$('layers').replaceChildren(...info.layers.map(other => {
-		const button = document.createElement('button');
-		button.className = 'layer';
+	const layers = info.layers.map(other => {
+		const button = el('button', {className: 'layer'}, other.name, other.description ? el('small', {}, other.description) : null);
 		button.setAttribute('role', 'radio');
 		button.setAttribute('aria-checked', other === layer);
-		button.append(other.name);
-		if (other.description) {
-			const description = document.createElement('small');
-			description.textContent = other.description;
-			button.append(description);
-		}
 		button.onclick = () => {
 			layer = other;
 			localStorage.setItem('layer', layer.id);
@@ -327,7 +411,10 @@ function showLayers() {
 			redraw();
 		};
 		return button;
-	}));
+	});
+	const [title, body] = section('layer', text('sidebar.layer'), ...layers);
+	body.setAttribute('role', 'radiogroup');
+	$('layers').replaceChildren(title, body);
 }
 
 /** Runs something in the game. How it went is shown by the game's own notice, which comes with the state; or why it couldn't. */
@@ -366,19 +453,15 @@ function markerAt(x, y) {
 }
 
 function updateHover() {
-	hovered = view && mouse && !press && $('menu').hidden ? markerAt(...mouse) : null;
+	const over = view && mouse && !press && $('menu').hidden;
+	const player = over ? playerAt(...mouse) : null;
+	hovered = over && !player ? markerAt(...mouse) : null;
 	const movable = hovered && shownSelection().movable;
 	canvas.style.cursor = press ? 'grabbing' : movable ? 'move' : 'default';
-	$('tooltip').hidden = !hovered;
-	if (hovered) {
-		$('tooltip').textContent = hovered.tooltip;
-		$('tooltip').style.left = `${mouse[0] / ratio() + 16}px`;
-		$('tooltip').style.top = `${mouse[1] / ratio() + 12}px`;
-	}
+	setMapTip((player ?? hovered)?.tooltip ?? null);
 }
 
 canvas.addEventListener('pointerdown', event => {
-	closeMenu();
 	if (event.button !== 0 || !view) {
 		return;
 	}
@@ -516,9 +599,9 @@ canvas.addEventListener('contextmenu', async event => {
 	const target = view.fromScreen(...position(event));
 	menuTarget = target;
 	redraw();
-	let actions, commands;
+	let actions, sites, commands;
 	try {
-		[{actions}, {commands}] = await Promise.all([get(`actions?lat=${target.lat}&lon=${target.lon}`), get('map/commands')]);
+		[{actions, sites}, {commands}] = await Promise.all([get(`actions?lat=${target.lat}&lon=${target.lon}`), get('map/commands')]);
 	} catch (error) {
 		if (menuTarget === target) {
 			closeMenu();
@@ -537,12 +620,13 @@ canvas.addEventListener('contextmenu', async event => {
 			}
 		}));
 	}
+	entries.push(openInEntry(sites));
 	if (commands.length > 0) {
 		const title = menuTitle(text('commands.menu.header'));
 		title.classList.add('later');
 		entries.push(title, ...commands.map(command => {
 			const entry = menuEntry(command.name, command, () => run(command.command));
-			entry.title = command.reason ? `${command.command}\n${command.reason}` : command.command;
+			setTip(entry, command.reason ? `${command.command}\n${command.reason}` : command.command);
 			if (panel.blocks.list.length > 0) {
 				entry.prepend(panel.blocks.icon(patternOf(command.command)));
 			}
@@ -562,19 +646,12 @@ function showMenu(entries, x, y) {
 	updateHover();
 }
 
-function menuTitle(label) {
-	const title = document.createElement('div');
-	title.className = 'title';
-	title.textContent = label;
-	return title;
-}
+const menuTitle = label => el('div', {className: 'title'}, label);
 
 function menuEntry(label, availability, action) {
-	const button = document.createElement('button');
+	const button = el('button', {title: availability.reason}, label);
 	button.setAttribute('role', 'menuitem');
 	button.setAttribute('aria-disabled', !availability.enabled);
-	button.textContent = label;
-	button.title = availability.reason ?? '';
 	button.onclick = () => {
 		if (availability.enabled) {
 			closeMenu();
@@ -584,7 +661,32 @@ function menuEntry(label, availability, action) {
 	return button;
 }
 
+/** "Open in…" with the map sites beside it, on hover or click. */
+function openInEntry(links) {
+	const sites = el('div', {className: 'panel submenu'}, ...links.map(({name, url}) => {
+		const link = el('a', {href: url, target: '_blank', rel: 'noopener noreferrer', onclick: closeMenu}, name);
+		link.setAttribute('role', 'menuitem');
+		return link;
+	}));
+	const entry = el('button', {className: 'opens'}, text('menu.open_in'));
+	entry.setAttribute('role', 'menuitem');
+	entry.setAttribute('aria-haspopup', 'menu');
+	const group = el('div', {className: 'with-submenu'}, entry, sites);
+	group.onpointerenter = () => {
+		// On the other side if there is no room.
+		group.classList.toggle('left', group.getBoundingClientRect().right + sites.offsetWidth > innerWidth);
+	};
+	return group;
+}
+
 $('menu').addEventListener('contextmenu', event => event.preventDefault());
+
+// A click elsewhere closes the menu and does what it would have done anyway; the button that opened it toggles it.
+document.addEventListener('pointerdown', event => {
+	if (!event.target.closest('#menu, #selection-type')) {
+		closeMenu();
+	}
+}, true);
 
 // Buttons and keys
 
@@ -618,6 +720,7 @@ $('center').onclick = () => {
 };
 $('sidebar-toggle').onclick = () => {
 	$('sidebar').hidden = !$('sidebar').hidden;
+	document.body.classList.toggle('sidebar-open', !$('sidebar').hidden);
 };
 
 document.addEventListener('keydown', event => {
@@ -644,4 +747,5 @@ document.addEventListener('keydown', event => {
 });
 
 window.addEventListener('resize', redraw);
+document.fonts.load('16px Minecraft').then(redraw, () => {});
 poll();

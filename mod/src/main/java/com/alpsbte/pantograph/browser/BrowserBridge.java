@@ -2,6 +2,7 @@ package com.alpsbte.pantograph.browser;
 
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.config.PantographConfig;
+import com.alpsbte.pantograph.map.ExternalMap;
 import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.protocol.Message;
@@ -30,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -59,8 +61,10 @@ public final class BrowserBridge {
 	private static final String MAP_API = "/v1/map/";
 	private static final String TILES = MAP_API + "tiles/";
 	private static final String ICONS = MAP_API + "icons.png";
+	private static final String HEADS = MAP_API + "heads/";
+	private static final String REGIONS = MAP_API + "journeymap/";
 	/** The page only loads its own files and can't be framed; blobs are the block icons, which it fetches itself. */
-	private static final String PAGE_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; "
+	private static final String PAGE_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; "
 			+ "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 	/** How long a request waits for the game's render thread. */
 	private static final long GAME_TIMEOUT_MILLIS = 3_000;
@@ -140,7 +144,12 @@ public final class BrowserBridge {
 	/** Lets go of the tile servers of the map in the browser, e.g. after the layers changed. */
 	public static void closeTiles() {
 		WebMap.closeTiles();
+	}
+
+	/** The map in the browser draws from the resource packs: when these change, again. */
+	public static void resourcesReloaded() {
 		BlockIcons.clear();
+		GameTextures.clear();
 	}
 
 	public static synchronized State state() {
@@ -182,11 +191,14 @@ public final class BrowserBridge {
 				handedOn = handOnTile(exchange, path.substring(TILES.length()));
 			} else if (path.equals(ICONS)) {
 				requireMethod(method, "GET");
-				byte[] png = BlockIcons.get().png();
-				if (png == null) {
-					throw new RequestException(404, "No icons");
-				}
-				respond(exchange, 200, "image/png", png);
+				respondImage(exchange, BlockIcons.get().png());
+			} else if (path.startsWith(HEADS)) {
+				requireMethod(method, "GET");
+				respondImage(exchange, GameTextures.head(uuid(path.substring(HEADS.length()))));
+			} else if (path.startsWith(REGIONS)) {
+				requireMethod(method, "GET");
+				Map<String, String> query = query(exchange);
+				respondImage(exchange, WebJourneyMap.image(path.substring(REGIONS.length()), integer(query, "x"), integer(query, "z"), integer(query, "size")));
 			} else if (path.startsWith(MAP_API)) {
 				respond(exchange, 200, map(exchange, method, path.substring(MAP_API.length())));
 			} else if (path.equals("/v1/status")) {
@@ -194,7 +206,7 @@ public final class BrowserBridge {
 				respond(exchange, 200, status());
 			} else if (path.equals("/v1/actions")) {
 				requireMethod(method, "GET");
-				Map<String, String> query = BridgeRequests.query(exchange.getRequestURI().getRawQuery());
+				Map<String, String> query = query(exchange);
 				respond(exchange, 200, actions(target(query.get("lat"), query.get("lon"))));
 			} else if (path.startsWith("/v1/actions/")) {
 				requireMethod(method, "POST");
@@ -203,7 +215,7 @@ public final class BrowserBridge {
 				respond(exchange, 200, run(action, target(body.get("lat"), body.get("lon"))));
 			} else if (path.equals("/v1/streetview")) {
 				requireMethod(method, "GET");
-				String session = BridgeRequests.query(exchange.getRequestURI().getRawQuery()).get("session");
+				String session = query(exchange).get("session");
 				respond(exchange, 200, streetViewActive(session));
 			} else if (path.startsWith("/v1/streetview/")) {
 				requireMethod(method, "POST");
@@ -227,6 +239,10 @@ public final class BrowserBridge {
 				exchange.close();
 			}
 		}
+	}
+
+	private static Map<String, String> query(HttpExchange exchange) {
+		return BridgeRequests.query(exchange.getRequestURI().getRawQuery());
 	}
 
 	/** Has a tile thread answer the request, and close it. @return false if the bridge is stopping */
@@ -277,7 +293,7 @@ public final class BrowserBridge {
 			}
 			case "complete" -> {
 				requireMethod(method, "GET");
-				return complete(BridgeRequests.query(exchange.getRequestURI().getRawQuery()));
+				return complete(query(exchange));
 			}
 			case "library/save", "library/delete", "library/favorite" -> {
 				requireMethod(method, "POST");
@@ -287,11 +303,34 @@ public final class BrowserBridge {
 				requireMethod(method, "POST");
 				return selectionTool(path, readBody(exchange));
 			}
-			case "info", "state", "commands", "panel" -> {
+			case "state" -> {
+				requireMethod(method, "GET");
+				Map<String, String> query = query(exchange);
+				GeoPos center = query.containsKey("lat") ? target(query.get("lat"), query.get("lon")) : null;
+				return onGame(() -> WebMap.state(center));
+			}
+			case "journeymap" -> {
+				requireMethod(method, "GET");
+				Map<String, String> query = query(exchange);
+				return WebJourneyMap.regions(integer(query, "fromX"), integer(query, "toX"), integer(query, "fromZ"), integer(query, "toZ"));
+			}
+			case "settings/change" -> {
+				requireMethod(method, "POST");
+				JsonObject body = readBody(exchange);
+				String section = string(body, "section");
+				int row = integer(body, "row");
+				int change = integer(body, "change");
+				JsonObject settings = onGame(() -> WebMap.changeSetting(section, row, change));
+				if (settings == null) {
+					throw new RequestException(404, "No such setting");
+				}
+				return settings;
+			}
+			case "info", "settings", "commands", "panel" -> {
 				requireMethod(method, "GET");
 				return onGame(switch (path) {
 					case "info" -> WebMap::info;
-					case "state" -> WebMap::state;
+					case "settings" -> WebMap::settings;
 					case "panel" -> WebMap::panel;
 					default -> WebMap::commands;
 				});
@@ -439,7 +478,7 @@ public final class BrowserBridge {
 		return json;
 	}
 
-	/** Each action with whether it can be used at the spot, and if not, why (in the game's language). */
+	/** Each action with whether it can be used at the spot, and if not, why (in the game's language); and the spot on map sites. */
 	private static JsonObject actions(GeoPos target) {
 		return onGame(() -> {
 			Minecraft minecraft = Minecraft.getInstance();
@@ -451,6 +490,14 @@ public final class BrowserBridge {
 			list.add(action("pos1", select));
 			list.add(action("pos2", select));
 			json.add("actions", list);
+			JsonArray sites = new JsonArray();
+			for (ExternalMap site : ExternalMap.values()) {
+				JsonObject entry = new JsonObject();
+				entry.addProperty("name", Component.translatable(site.translationKey()).getString());
+				entry.addProperty("url", site.uri(target).toString());
+				sites.add(entry);
+			}
+			json.add("sites", sites);
 			return json;
 		});
 	}
@@ -581,6 +628,22 @@ public final class BrowserBridge {
 		return text;
 	}
 
+	private static int integer(Map<String, String> query, String name) {
+		try {
+			return Integer.parseInt(query.getOrDefault(name, ""));
+		} catch (NumberFormatException e) {
+			throw new RequestException(400, name + " must be a whole number");
+		}
+	}
+
+	private static UUID uuid(String text) {
+		try {
+			return UUID.fromString(text);
+		} catch (IllegalArgumentException e) {
+			throw new RequestException(400, "Not a player id");
+		}
+	}
+
 	private static boolean flag(JsonObject body, String name) {
 		if (body.get(name) instanceof JsonPrimitive primitive && primitive.isBoolean()) {
 			return primitive.getAsBoolean();
@@ -669,14 +732,22 @@ public final class BrowserBridge {
 		return json;
 	}
 
+	/** @param png null if there is none */
+	private static void respondImage(HttpExchange exchange, byte[] png) {
+		if (png == null) {
+			throw new RequestException(404, "No image");
+		}
+		respond(exchange, 200, "image/png", png);
+	}
+
 	private static void respondPage(HttpExchange exchange, WebMap.PageFile file) {
 		try {
-			byte[] bytes = WebMap.read(file);
+			byte[] bytes = file.source().read();
 			exchange.getResponseHeaders().set("Content-Security-Policy", PAGE_POLICY);
 			exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
 			respond(exchange, 200, file.contentType(), bytes);
 		} catch (IOException e) {
-			Pantograph.LOGGER.warn("Browser map: could not read {}", file.resource(), e);
+			Pantograph.LOGGER.warn("Browser map: could not read {}", file.name(), e);
 			respond(exchange, 500, error("Internal error"));
 		}
 	}

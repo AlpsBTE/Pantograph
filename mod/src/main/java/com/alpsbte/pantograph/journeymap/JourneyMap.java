@@ -32,6 +32,8 @@ public final class JourneyMap {
 	private static final String MOD_ID = "journeymap";
 	/** How often the folder is looked up again (the player may change dimension or world). */
 	private static final long RESOLVE_INTERVAL_MILLIS = 2_000;
+	/** How often it is asked to save its changes while a full map shows its tiles, in the game or the browser. */
+	private static final long FLUSH_INTERVAL_MILLIS = 10_000;
 
 	private static final boolean INSTALLED = FabricLoader.getInstance().isModLoaded(MOD_ID);
 	private static Method getWorldDir;
@@ -44,6 +46,7 @@ public final class JourneyMap {
 
 	private static Path dimensionFolder;
 	private static long resolvedAt = 0;
+	private static long flushedAt = 0;
 
 	private JourneyMap() {}
 
@@ -83,7 +86,7 @@ public final class JourneyMap {
 	 * Asks JourneyMap to write the regions it has changed to disk now instead of within the next minute, so the
 	 * overlay is up to date. Only regions with unsaved changes are written, on JourneyMap's own thread.
 	 */
-	public static void flush() {
+	private static void flush() {
 		if (!INSTALLED || unsupported || flushToDisk == null) {
 			return;
 		}
@@ -95,10 +98,22 @@ public final class JourneyMap {
 		}
 	}
 
+	/** {@link #flush}, unless that was just done. @return whether it was asked now */
+	public static boolean flushIfDue() {
+		long now = System.currentTimeMillis();
+		if (now - flushedAt <= FLUSH_INTERVAL_MILLIS) {
+			return false;
+		}
+		flushedAt = now;
+		flush();
+		return true;
+	}
+
 	/** Forgets the folder, e.g. after a disconnect. */
 	public static void reset() {
 		dimensionFolder = null;
 		resolvedAt = 0;
+		flushedAt = 0;
 	}
 
 	private static Path resolve(Minecraft client) {

@@ -27,14 +27,11 @@ public final class JourneyMapOverlay {
 
 	/** Regions smaller than this on screen (in pixels) aren't drawn: the map is zoomed out too far to see them. */
 	private static final double MIN_REGION_PIXELS = 2;
-	/** How often JourneyMap is asked to save its changes while the full map shows its tiles. */
-	private static final long FLUSH_INTERVAL_MILLIS = 10_000;
 	/** How long after asking it to save the folder is listed again (it saves on its own thread). */
 	private static final long RESCAN_AFTER_FLUSH_MILLIS = 1_500;
 	private static final int MAX_CACHED_CORNERS = 20_000;
 
 	private static JourneyMapTiles tiles;
-	private static long flushedAt = 0;
 	private static int drawn = 0;
 	/** Map positions of each region's corners (origin, +X, +Z), for {@link #cornersProjection}. */
 	private static final Map<Long, GeoPos[]> CORNERS = new HashMap<>();
@@ -60,10 +57,7 @@ public final class JourneyMapOverlay {
 		if (folder == null) {
 			return;
 		}
-		long now = System.currentTimeMillis();
-		if (fullMap && now - flushedAt > FLUSH_INTERVAL_MILLIS) {
-			flushedAt = now;
-			JourneyMap.flush();
+		if (fullMap && JourneyMap.flushIfDue()) {
 			regions.rescanSoon(RESCAN_AFTER_FLUSH_MILLIS);
 		}
 		if (regions.regions().isEmpty()) {
@@ -155,12 +149,11 @@ public final class JourneyMapOverlay {
 	}
 
 	/** Map positions of a region's corner and of the corners one region along X and along Z; null if off the projection. */
-	private static GeoPos[] corners(BteProjection projection, long key) {
+	public static GeoPos[] corners(BteProjection projection, long key) {
 		double x = (double) RegionFiles.regionX(key) * RegionFiles.REGION_SIZE;
 		double z = (double) RegionFiles.regionZ(key) * RegionFiles.REGION_SIZE;
 		try {
-			return new GeoPos[] {projection.toGeo(x, z), projection.toGeo(x + RegionFiles.REGION_SIZE, z),
-					projection.toGeo(x, z + RegionFiles.REGION_SIZE)};
+			return projection.corners(x, z, RegionFiles.REGION_SIZE);
 		} catch (OutOfProjectionBoundsException e) {
 			return null;
 		}
@@ -173,6 +166,11 @@ public final class JourneyMapOverlay {
 
 	/** Why nothing is shown, or how much JourneyMap has mapped; for the sidebar. Null while the overlay is off. */
 	public static Component status() {
+		return status(tiles == null || !tiles.scanned() ? null : tiles.regions().size());
+	}
+
+	/** @param count how many regions there are, or null while that isn't known */
+	public static Component status(Integer count) {
 		if (!com.alpsbte.pantograph.Pantograph.config().journeyMap.show) {
 			return null;
 		}
@@ -185,10 +183,9 @@ public final class JourneyMapOverlay {
 				if (!ProjectionContext.available()) {
 					yield Component.translatable("pantograph.journeymap.status.no_projection");
 				}
-				if (tiles == null || !tiles.scanned()) {
+				if (count == null) {
 					yield Component.translatable("pantograph.journeymap.status.loading");
 				}
-				int count = tiles.regions().size();
 				yield count == 0 ? Component.translatable("pantograph.journeymap.status.empty")
 						: Component.translatable("pantograph.journeymap.status.regions", count);
 			}
@@ -202,7 +199,6 @@ public final class JourneyMapOverlay {
 		}
 		CORNERS.clear();
 		JourneyMap.reset();
-		flushedAt = 0;
 	}
 
 	public static void close() {

@@ -25,11 +25,11 @@ export const post = (path, body) => send(path, {
 	body: JSON.stringify(body)
 });
 
-/** The image with the block icons, as a Blob. */
-export async function icons() {
-	const response = await fetch('/v1/map/icons.png', {headers: HEADERS});
+/** An image of the game's (block icons, a head, ...), as a Blob. */
+export async function image(path) {
+	const response = await fetch(`/v1/map/${path}`, {headers: HEADERS});
 	if (!response.ok) {
-		throw new ApiError(response.status, 'No icons');
+		throw new ApiError(response.status, 'No image');
 	}
 	return response.blob();
 }

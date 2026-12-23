@@ -17,6 +17,7 @@ import com.alpsbte.pantograph.selection.WorldEditSelection;
 import com.alpsbte.pantograph.server.Selections;
 import com.alpsbte.pantograph.server.ServerChannel;
 import com.alpsbte.pantograph.map.sidebar.LayerSection;
+import com.alpsbte.pantograph.map.sidebar.SettingsSection;
 import com.alpsbte.pantograph.map.sidebar.Sidebar;
 import com.alpsbte.pantograph.map.sidebar.SidebarSection;
 import com.alpsbte.pantograph.grid.GridOverlay;
@@ -39,6 +40,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -195,14 +197,7 @@ public final class MapScreen extends Screen {
 
 		List<SidebarSection> sections = new ArrayList<>();
 		sections.add(new LayerSection(Pantograph.layers().all(), Pantograph::layer, Pantograph::selectLayer));
-		if (JourneyMap.installed()) {
-			// Imagery too: right under the layers it is drawn over.
-			sections.add(JourneyMapSection.create());
-		}
-		sections.add(MinimapSection.create());
-		sections.add(PlayersSection.create());
-		sections.add(GridSection.create());
-		sections.add(SelectionSection.create());
+		sections.addAll(settings(JourneyMapOverlay::status));
 		this.sidebar = new Sidebar(this.font, sections);
 
 		// Map controls in a column on the left, vertically centered.
@@ -214,6 +209,24 @@ public final class MapScreen extends Screen {
 				() -> this.zoomCentered(-KEY_ZOOM_STEP), x, top + BUTTON_SIZE + BUTTON_GAP)), ZOOM_OUT);
 		this.addRenderableWidget(this.iconButton("center", Component.translatable("pantograph.map.center"),
 				() -> this.follow = true, x, top + 2 * (BUTTON_SIZE + BUTTON_GAP)));
+	}
+
+	/**
+	 * The sidebar's sections with settings, also for the map in the browser.
+	 *
+	 * @param journeyMapStatus what the map shows of JourneyMap's
+	 */
+	public static List<SettingsSection> settings(Supplier<Component> journeyMapStatus) {
+		List<SettingsSection> sections = new ArrayList<>();
+		if (JourneyMap.installed()) {
+			// Imagery too: right under the layers it is drawn over.
+			sections.add(JourneyMapSection.create(journeyMapStatus));
+		}
+		sections.add(MinimapSection.create());
+		sections.add(PlayersSection.create());
+		sections.add(GridSection.create());
+		sections.add(SelectionSection.create());
+		return sections;
 	}
 
 	/** Places the WorldEdit toolbar's buttons in the top left, left to right: groups {@link #GROUP_GAP} apart. */
@@ -510,7 +523,7 @@ public final class MapScreen extends Screen {
 			}
 			float side = PlayerHeads.draw(graphics, PlayerHeads.skinOf(player.id()), x, y, settings.headSize, guiScale);
 			if (settings.showNames) {
-				Component name = settings.displayNames ? PlayerHeads.displayNameOf(player.id(), player.name()) : Component.literal(player.name());
+				Component name = PlayerHeads.nameOf(player, settings);
 				PlayerHeads.drawName(graphics, this.font, name, x, y, side, settings.namePosition == PantographConfig.Players.NamePosition.ABOVE);
 			}
 			if (Math.abs(mouseX - x) <= side / 2 && Math.abs(mouseY - y) <= side / 2) {
@@ -520,7 +533,7 @@ public final class MapScreen extends Screen {
 		return hovered;
 	}
 
-	private static List<Component> playerTooltip(OtherPlayers.Entry player) {
+	public static List<Component> playerTooltip(OtherPlayers.Entry player) {
 		List<Component> lines = new ArrayList<>();
 		lines.add(Component.literal(player.name()));
 		lines.add(Component.translatable("pantograph.players.elevation", String.format(Locale.ROOT, "%.0f", player.elevation()))

@@ -1,5 +1,6 @@
 package com.alpsbte.pantograph.map.sidebar;
 
+import com.google.gson.JsonObject;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -24,11 +25,25 @@ public abstract class SettingRow {
 	protected static final int CONTROL_BORDER = 0xFF5A5F66;
 	protected static final int ACCENT = 0xFF4A90E2;
 
+	private final String type;
 	private final Component label;
 
-	protected SettingRow(Component label) {
+	/** @param type what the map in the browser calls this kind of row: its sidebar.js draws them */
+	protected SettingRow(String type, Component label) {
+		this.type = type;
 		this.label = label;
 	}
+
+	/** The row for the map in the browser: {type, label, value}, or null while there is nothing to show. */
+	public JsonObject describe() {
+		JsonObject json = new JsonObject();
+		json.addProperty("type", this.type);
+		json.addProperty("label", this.label.getString());
+		return json;
+	}
+
+	/** Changes the value from the map in the browser: see the rows for what {@code change} means. */
+	public abstract void change(int change);
 
 	public int height() {
 		return 18;
@@ -60,9 +75,22 @@ public abstract class SettingRow {
 		private final Consumer<Boolean> setter;
 
 		public Toggle(Component label, BooleanSupplier value, Consumer<Boolean> setter) {
-			super(label);
+			super("toggle", label);
 			this.value = value;
 			this.setter = setter;
+		}
+
+		@Override
+		public JsonObject describe() {
+			JsonObject json = super.describe();
+			json.addProperty("value", this.value.getAsBoolean());
+			return json;
+		}
+
+		/** 0: off, else on. */
+		@Override
+		public void change(int change) {
+			this.setter.accept(change != 0);
 		}
 
 		@Override
@@ -77,7 +105,7 @@ public abstract class SettingRow {
 
 		@Override
 		public void clicked(Font font, int x, int y, int width, double mouseX, double mouseY) {
-			this.setter.accept(!this.value.getAsBoolean());
+			this.change(this.value.getAsBoolean() ? 0 : 1);
 		}
 	}
 
@@ -91,10 +119,23 @@ public abstract class SettingRow {
 		private final Runnable increase;
 
 		public Stepper(Component label, Supplier<String> value, Runnable decrease, Runnable increase) {
-			super(label);
+			super("stepper", label);
 			this.value = value;
 			this.decrease = decrease;
 			this.increase = increase;
+		}
+
+		@Override
+		public JsonObject describe() {
+			JsonObject json = super.describe();
+			json.addProperty("value", this.value.get());
+			return json;
+		}
+
+		/** Down if negative, else up. */
+		@Override
+		public void change(int change) {
+			(change < 0 ? this.decrease : this.increase).run();
 		}
 
 		@Override
@@ -116,9 +157,9 @@ public abstract class SettingRow {
 			int plusLeft = x + width - RIGHT - BUTTON;
 			int minusLeft = plusLeft - VALUE_WIDTH - BUTTON;
 			if (mouseX >= plusLeft && mouseX < plusLeft + BUTTON) {
-				this.increase.run();
+				this.change(1);
 			} else if (mouseX >= minusLeft && mouseX < minusLeft + BUTTON) {
-				this.decrease.run();
+				this.change(-1);
 			}
 		}
 	}
@@ -134,11 +175,25 @@ public abstract class SettingRow {
 		private final Consumer<T> setter;
 
 		public Choice(Component label, T[] values, java.util.function.Function<T, Component> names, Supplier<T> value, Consumer<T> setter) {
-			super(label);
+			super("choice", label);
 			this.values = values;
 			this.names = names;
 			this.value = value;
 			this.setter = setter;
+		}
+
+		@Override
+		public JsonObject describe() {
+			JsonObject json = super.describe();
+			json.addProperty("value", this.names.apply(this.value.get()).getString());
+			return json;
+		}
+
+		/** How many values further, or back. */
+		@Override
+		public void change(int change) {
+			int index = java.util.Arrays.asList(this.values).indexOf(this.value.get());
+			this.setter.accept(this.values[Math.floorMod(index + change, this.values.length)]);
 		}
 
 		@Override
@@ -163,16 +218,11 @@ public abstract class SettingRow {
 		public void clicked(Font font, int x, int y, int width, double mouseX, double mouseY) {
 			int nextLeft = x + width - RIGHT - BUTTON;
 			int previousLeft = nextLeft - VALUE_WIDTH - BUTTON;
-			int step;
 			if (mouseX >= nextLeft && mouseX < nextLeft + BUTTON) {
-				step = 1;
+				this.change(1);
 			} else if (mouseX >= previousLeft && mouseX < previousLeft + BUTTON) {
-				step = -1;
-			} else {
-				return;
+				this.change(-1);
 			}
-			int index = java.util.Arrays.asList(this.values).indexOf(this.value.get());
-			this.setter.accept(this.values[Math.floorMod(index + step, this.values.length)]);
 		}
 	}
 
@@ -187,9 +237,23 @@ public abstract class SettingRow {
 		private List<FormattedCharSequence> lines = List.of();
 
 		public Info(Supplier<Component> text) {
-			super(Component.empty());
+			super("info", Component.empty());
 			this.text = text;
 		}
+
+		@Override
+		public JsonObject describe() {
+			Component text = this.text.get();
+			if (text == null) {
+				return null;
+			}
+			JsonObject json = super.describe();
+			json.addProperty("value", text.getString());
+			return json;
+		}
+
+		@Override
+		public void change(int change) {}
 
 		/** The text's lines, wrapped again only when the text changed; null while there is no text. */
 		private List<FormattedCharSequence> lines(Font font) {
@@ -243,10 +307,23 @@ public abstract class SettingRow {
 		private final Consumer<T> setter;
 
 		public CornerPicker(Component label, T[] corners, Supplier<T> value, Consumer<T> setter) {
-			super(label);
+			super("corners", label);
 			this.corners = corners;
 			this.value = value;
 			this.setter = setter;
+		}
+
+		@Override
+		public JsonObject describe() {
+			JsonObject json = super.describe();
+			json.addProperty("value", java.util.Arrays.asList(this.corners).indexOf(this.value.get()));
+			return json;
+		}
+
+		/** Which corner, as in {@link #corners}. */
+		@Override
+		public void change(int change) {
+			this.setter.accept(this.corners[Math.floorMod(change, this.corners.length)]);
 		}
 
 		@Override
@@ -279,7 +356,7 @@ public abstract class SettingRow {
 				int qTop = i < 2 ? top : top + SCREEN_HEIGHT / 2;
 				if (inside(mouseX, mouseY, qLeft, qTop, qLeft + SCREEN_WIDTH / 2, qTop + SCREEN_HEIGHT / 2)
 						|| inside(mouseX, mouseY, r[0], r[1], r[2], r[3])) {
-					this.setter.accept(this.corners[i]);
+					this.change(i);
 					return;
 				}
 			}

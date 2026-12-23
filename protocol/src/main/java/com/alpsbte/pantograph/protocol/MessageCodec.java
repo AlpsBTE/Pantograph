@@ -11,7 +11,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Messages to and from bytes, as specified in {@code docs/protocol.md}: one type byte, then the
+ * Messages to and from bytes: one type byte, then the
  * fields, big-endian. Bytes after the known fields are ignored, so newer versions can append fields.
  */
 public final class MessageCodec {

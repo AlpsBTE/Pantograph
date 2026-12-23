@@ -1,6 +1,6 @@
 package com.alpsbte.pantograph.protocol;
 
-/** The messages of the channel. See {@code docs/protocol.md}. */
+/** The messages of the channel. */
 public sealed interface Message {
 
 	/**

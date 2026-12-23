@@ -20,8 +20,8 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 
 /**
- * Client side of the {@code pantograph:main} channel to the Pantograph server plugin
- * ({@code docs/protocol.md}). Render thread only.
+ * Client side of the {@code pantograph:main} channel to the Pantograph server plugin.
+ * Render thread only.
  *
  * <p>The server never speaks first. We send Hello once per play connection, as soon as the server has
  * registered the channel: at join if it already has, else when it does. A server switch behind a proxy

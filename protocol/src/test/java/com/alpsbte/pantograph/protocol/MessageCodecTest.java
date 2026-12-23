@@ -29,7 +29,7 @@ class MessageCodecTest {
 		}
 	}
 
-	/** The byte layouts from docs/protocol.md. */
+	/** The byte layouts of the version 1 messages. */
 	@Test
 	void matchesTheSpecExamples() {
 		assertEquals("0100010001000530 2e312e30".replace(" ", ""),
@@ -81,7 +81,7 @@ class MessageCodecTest {
 		assertEquals(new Message.PlayerPositions(java.util.List.of()), roundTrip(new Message.PlayerPositions(java.util.List.of())));
 	}
 
-	/** Byte layouts of the version 2 messages from docs/protocol.md. */
+	/** Byte layouts of the version 2 messages. */
 	@Test
 	void matchesTheVersion2SpecExamples() {
 		assertEquals("0400000001", HexFormat.of().formatHex(MessageCodec.encode(new Message.Subscribe(1))));
@@ -117,7 +117,7 @@ class MessageCodecTest {
 		assertThrows(MalformedMessageException.class, () -> MessageCodec.decode(HexFormat.of().parseHex("0603" + "00".repeat(8))));
 	}
 
-	/** Byte layouts of the version 3 messages from docs/protocol.md. */
+	/** Byte layouts of the version 3 messages. */
 	@Test
 	void matchesTheVersion3SpecExamples() {
 		assertEquals("020003000530 2e322e30 00000001".replace(" ", ""),
@@ -151,7 +151,7 @@ class MessageCodecTest {
 		assertEquals(Message.Shape.UNKNOWN, ((Message.Selection) MessageCodec.decode(future)).shape());
 	}
 
-	/** Byte layout of the version 4 message from docs/protocol.md. */
+	/** Byte layout of the version 4 message. */
 	@Test
 	void matchesTheVersion4SpecExample() {
 		Message one = new Message.Selection("Terra1", Message.Shape.CUBOID, 171, 171,

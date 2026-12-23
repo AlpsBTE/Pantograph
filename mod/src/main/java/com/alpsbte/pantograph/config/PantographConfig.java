@@ -192,7 +192,7 @@ public final class PantographConfig {
 		public boolean onMinimap = false;
 	}
 
-	/** The local bridge the browser extension talks to (see docs/browser-bridge.md). */
+	/** The local bridge the browser extension talks to. */
 	public static final class Browser {
 		public static final int DEFAULT_PORT = 47480;
 

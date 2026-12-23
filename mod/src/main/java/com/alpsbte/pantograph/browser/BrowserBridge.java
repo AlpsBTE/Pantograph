@@ -38,8 +38,8 @@ import net.minecraft.network.chat.Component;
 /**
  * A small HTTP server on the loopback address for the Pantograph browser extension: it asks which of the map's
  * actions can be used at a spot, and runs them, as the map's right-click menu does; and has the player follow a
- * Street View ({@link StreetViewSync}). The API is in
- * {@code docs/browser-bridge.md}; {@link BridgeRequests} keeps web pages out.
+ * Street View ({@link StreetViewSync}).
+ * {@link BridgeRequests} keeps web pages out.
  */
 public final class BrowserBridge {
 

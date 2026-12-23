@@ -2,7 +2,7 @@ package com.alpsbte.pantograph.protocol;
 
 /**
  * Constants of the {@code pantograph:main} plugin channel between the Pantograph mod and the Pantograph
- * server plugin. The wire format is specified in {@code docs/protocol.md}.
+ * server plugin. {@link MessageCodec} has the wire format.
  */
 public final class PantographProtocol {
 

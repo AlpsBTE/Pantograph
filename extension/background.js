@@ -1,4 +1,4 @@
-// Talks to the Pantograph mod's browser bridge (docs/browser-bridge.md) for the content script: content scripts
+// Talks to the Pantograph mod's browser bridge for the content script: content scripts
 // can't call 127.0.0.1 themselves, the page's CORS rules apply to them.
 
 const ext = globalThis.browser ?? globalThis.chrome;

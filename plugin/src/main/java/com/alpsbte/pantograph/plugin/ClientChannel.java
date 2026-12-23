@@ -20,7 +20,7 @@ import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Server side of the {@code pantograph:main} channel ({@code docs/protocol.md}). The mod speaks first
+ * Server side of the {@code pantograph:main} channel. The mod speaks first
  * with Hello; we answer with Welcome and the WorldInfo of the player's world, and send a new WorldInfo
  * whenever the player changes worlds.
  */

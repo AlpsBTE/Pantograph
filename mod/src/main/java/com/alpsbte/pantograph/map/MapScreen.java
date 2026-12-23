@@ -438,7 +438,7 @@ public final class MapScreen extends Screen {
 			graphics.fill(left - 2, top - 2, this.width - PADDING + 2, bottom + 1, PANEL);
 			for (int i = 0; i < this.attributionLines.size(); i++) {
 				FormattedCharSequence text = this.attributionLines.get(i);
-				graphics.text(this.font, text, this.width - PADDING - this.font.width(text), top + i * this.font.lineHeight, TEXT, false);
+				graphics.text(this.font, text, this.width - PADDING - this.font.width(text), top + i * this.font.lineHeight, TEXT_DIM, false);
 			}
 		}
 	}

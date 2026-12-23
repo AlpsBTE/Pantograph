@@ -5,7 +5,6 @@ import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.protocol.Message;
-import com.alpsbte.pantograph.protocol.PantographProtocol;
 import com.alpsbte.pantograph.selection.SelectionOverlay;
 import com.alpsbte.pantograph.selection.SelectionSection;
 import com.alpsbte.pantograph.selection.WorldEditSelection;
@@ -29,7 +28,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
-import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.SpriteIconButton;
@@ -68,7 +66,6 @@ public final class MapScreen extends Screen {
 	/** Longest the scale bar gets, in GUI pixels (its label comes on top). */
 	private static final int SCALE_BAR_MAX = 80;
 
-	private static final String TPLL = "tpll";
 	/** WorldEdit's {@code //sel}: its command node is called "/sel". */
 	private static final String SEL = "/sel";
 	/** WorldEdit's selection types, as {@code //sel} takes them. */
@@ -655,7 +652,7 @@ public final class MapScreen extends Screen {
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
 		if (WorldEditSelection.dragging()) {
-			int[] block = blockAt(this.view.fromScreen(event.x() * this.pixelRatio(), event.y() * this.pixelRatio()));
+			int[] block = MapActions.blockAt(this.view.fromScreen(event.x() * this.pixelRatio(), event.y() * this.pixelRatio()));
 			if (block != null) {
 				WorldEditSelection.dragTo(block[0], block[1]);
 			}
@@ -688,9 +685,9 @@ public final class MapScreen extends Screen {
 		double ratio = this.pixelRatio();
 		GeoPos target = this.view.fromScreen(guiX * ratio, guiY * ratio);
 		MapContextMenu.Entry teleport = new MapContextMenu.Entry(
-				Component.translatable("pantograph.menu.teleport"), this.teleportUnavailableReason(target), () -> this.teleport(target));
-		int[] block = blockAt(target);
-		Component selectReason = this.selectUnavailableReason(block);
+				Component.translatable("pantograph.menu.teleport"), MapActions.teleportUnavailableReason(this.minecraft, target), () -> this.teleport(target));
+		int[] block = MapActions.blockAt(target);
+		Component selectReason = MapActions.selectUnavailableReason(this.minecraft, block);
 		MapContextMenu.Entry pos1 = new MapContextMenu.Entry(Component.translatable("pantograph.menu.pos1"), selectReason,
 				() -> Selections.request(Message.SelectPosition.PRIMARY, block[0], block[1]));
 		MapContextMenu.Entry pos2 = new MapContextMenu.Entry(Component.translatable("pantograph.menu.pos2"), selectReason,
@@ -699,72 +696,17 @@ public final class MapScreen extends Screen {
 				this.width, this.height);
 	}
 
-	/** The block column (x, z) at a position, as /tpll would land in it, or null outside the projection. */
-	private static int[] blockAt(GeoPos target) {
-		try {
-			double[] xz = ProjectionContext.projection().fromGeo(target);
-			return new int[] {(int) Math.floor(xz[0]), (int) Math.floor(xz[1])};
-		} catch (OutOfProjectionBoundsException e) {
-			return null;
-		}
-	}
-
 	/** Whether selection points can be dragged: the server's plugin can move them. */
 	private boolean canMovePoints() {
 		ServerChannel.ServerPlugin plugin = ServerChannel.serverPlugin();
 		return plugin != null && plugin.canMovePoints() && this.minecraft.getConnection() != null;
 	}
 
-	/** Why the server can't set a selection corner here, or null if it can. */
-	private Component selectUnavailableReason(int[] block) {
-		if (this.minecraft.getConnection() == null) {
-			return Component.translatable("pantograph.menu.teleport.not_connected");
-		}
-		ServerChannel.ServerPlugin plugin = ServerChannel.serverPlugin();
-		if (plugin == null || !plugin.usable()) {
-			return Component.translatable("pantograph.menu.select.no_plugin");
-		}
-		if (plugin.protocol() < PantographProtocol.VERSION_SELECTION) {
-			return Component.translatable("pantograph.menu.select.old_plugin");
-		}
-		if (!plugin.canSelect()) {
-			return Component.translatable("pantograph.menu.select.unsupported");
-		}
-		if (!ProjectionContext.available()) {
-			return Component.translatable("pantograph.menu.select.no_terra_world");
-		}
-		if (block == null) {
-			return Component.translatable("pantograph.menu.select.outside_projection");
-		}
-		return null;
-	}
-
-	/** Why /tpll can't be used here, or null if it can. */
-	private Component teleportUnavailableReason(GeoPos target) {
-		ClientPacketListener connection = this.minecraft.getConnection();
-		if (connection == null) {
-			return Component.translatable("pantograph.menu.teleport.not_connected");
-		}
-		// The server only sends commands the player may use, so this also covers missing permissions.
-		if (connection.getCommands().getRoot().getChild(TPLL) == null) {
-			return Component.translatable("pantograph.menu.teleport.unavailable");
-		}
-		// Known only from the server plugin: TerraPlusMinus refuses /tpll outside these bounds.
-		Message.Bounds bounds = ProjectionContext.tpllBounds();
-		if (bounds != null && !bounds.contains(target.lat(), target.lon())) {
-			return Component.translatable("pantograph.menu.teleport.out_of_bounds");
-		}
-		return null;
-	}
-
 	/** Runs {@code /tpll <lat> <lon>}, as if typed in chat, and follows the player again to see them arrive. */
 	private void teleport(GeoPos target) {
-		ClientPacketListener connection = this.minecraft.getConnection();
-		if (connection == null) {
-			return;
+		if (MapActions.teleport(this.minecraft, target)) {
+			this.follow = true;
 		}
-		connection.sendCommand(String.format(Locale.ROOT, "%s %.7f %.7f", TPLL, target.lat(), target.lon()));
-		this.follow = true;
 	}
 
 	/** Zoom at a GUI position; while following the player, zoom on the player instead. */

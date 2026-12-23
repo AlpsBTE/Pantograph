@@ -16,10 +16,12 @@ import java.util.Set;
  * <ul>
  *   <li>the {@value #HEADER} header must be set: a web page can only send it after a CORS preflight, which the
  *       bridge never allows;</li>
- *   <li>an {@code Origin} header, if sent, must be a browser extension's (web pages always send theirs);</li>
+ *   <li>an {@code Origin} header, if sent, must be a browser extension's or that of the bridge's own page, the map in
+ *       the browser (other web pages always send theirs);</li>
  *   <li>the {@code Host} header must be the loopback address, so a site that points its own name at 127.0.0.1
  *       (DNS rebinding) is turned away too.</li>
  * </ul>
+ * What only the map in the browser uses is closed to extensions too: see {@link #fromOwnPage}.
  */
 public final class BridgeRequests {
 
@@ -33,12 +35,25 @@ public final class BridgeRequests {
 
 	/** Whether a request with these headers may use the bridge listening on {@code port}. */
 	public static boolean allowed(String header, String origin, String host, int port) {
-		return header != null && !header.isBlank() && allowedOrigin(origin) && allowedHost(host, port);
+		return header != null && !header.isBlank() && allowedOrigin(origin, port) && allowedHost(host, port);
 	}
 
-	/** No origin (not from a browser page), or a browser extension's. */
-	static boolean allowedOrigin(String origin) {
-		if (origin == null) {
+	/** Whether a page's origin is the bridge itself: only the map in the browser. */
+	static boolean ownOrigin(String origin, int port) {
+		return origin != null && origin.startsWith("http://") && allowedHost(origin.substring("http://".length()), port);
+	}
+
+	/**
+	 * Whether a request for the map in the browser comes from it (on top of {@link #allowed}). Browsers leave out the
+	 * Origin of a page's GET requests to its own server, but always send it with a POST.
+	 */
+	public static boolean fromOwnPage(String method, String origin, int port) {
+		return origin == null ? "GET".equals(method) : ownOrigin(origin, port);
+	}
+
+	/** No origin (not from a browser page), the bridge's own page, or a browser extension's. */
+	static boolean allowedOrigin(String origin, int port) {
+		if (origin == null || ownOrigin(origin, port)) {
 			return true;
 		}
 		int colon = origin.indexOf("://");
@@ -46,7 +61,7 @@ public final class BridgeRequests {
 	}
 
 	/** The loopback address with the bridge's port, as the extension calls it. */
-	static boolean allowedHost(String host, int port) {
+	public static boolean allowedHost(String host, int port) {
 		if (host == null) {
 			return false;
 		}

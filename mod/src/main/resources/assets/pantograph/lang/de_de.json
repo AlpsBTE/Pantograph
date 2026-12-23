@@ -243,5 +243,10 @@
 	"pantograph.command.browser.failed": "Browser-Erweiterung: Port %s ist belegt, ändere browser.port in der Konfiguration",
 	"pantograph.streetview.started": "Folgt jetzt Google Street View in deinem Browser",
 	"pantograph.streetview.stopped": "Folgt Google Street View nicht mehr",
-	"pantograph.browser.teleporting": "Teleportiere zu %s"
+	"pantograph.browser.teleporting": "Teleportiere zu %s",
+
+	"pantograph.map.web": "Im Browser öffnen (z. B. auf einem zweiten Bildschirm)",
+	"pantograph.web.unavailable": "Die Browser-Karte läuft nicht (siehe /pantograph)",
+	"pantograph.web.disconnected": "Keine Verbindung zu Minecraft",
+	"pantograph.web.busy": "Minecraft ist beschäftigt…"
 }

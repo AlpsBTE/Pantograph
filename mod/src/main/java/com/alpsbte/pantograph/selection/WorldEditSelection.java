@@ -143,6 +143,27 @@ public final class WorldEditSelection {
 		return true;
 	}
 
+	/** The point of the current selection with this index, if it is still at this column, else null. */
+	public static Message.SelectionPoint point(int index, int x, int z) {
+		if (index < 0 || index >= current.points().size()) {
+			return null;
+		}
+		Message.SelectionPoint point = current.points().get(index);
+		return point.x() == x && point.z() == z ? point : null;
+	}
+
+	/**
+	 * The selection as it would be with a point moved, for the map in the browser while it drags one; the selection
+	 * itself stays. Null if the point isn't there anymore, or there is no projection.
+	 */
+	public static Placed preview(int index, int fromX, int fromZ, int toX, int toZ) {
+		Message.SelectionPoint point = point(index, fromX, fromZ);
+		if (point == null || !ProjectionContext.available()) {
+			return null;
+		}
+		return place(moved(current, new Move(index, point, toX, toZ)), ProjectionContext.projection());
+	}
+
 	/** Whether a point is being dragged. */
 	public static boolean dragging() {
 		return move != null && moveSentAt == 0;

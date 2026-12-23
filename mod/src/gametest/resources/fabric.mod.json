@@ -10,7 +10,8 @@
 			"com.alpsbte.pantograph.gametest.ServerPluginGameTest",
 			"com.alpsbte.pantograph.gametest.CommandsGameTest",
 			"com.alpsbte.pantograph.gametest.JourneyMapGameTest",
-			"com.alpsbte.pantograph.gametest.BrowserBridgeGameTest"
+			"com.alpsbte.pantograph.gametest.BrowserBridgeGameTest",
+			"com.alpsbte.pantograph.gametest.WebMapGameTest"
 		],
 		"main": [
 			"com.alpsbte.pantograph.gametest.FakeTpll",

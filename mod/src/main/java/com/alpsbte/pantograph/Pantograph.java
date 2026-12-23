@@ -168,10 +168,14 @@ public final class Pantograph implements ClientModInitializer {
 	public static TileTextures tiles(MapLayer layer) {
 		return tiles.computeIfAbsent(layer.id(), id -> {
 			TileSource source = layer.source();
-			Path cacheDir = FabricLoader.getInstance().getGameDir().resolve("cache").resolve(MOD_ID).resolve("tiles").resolve(source.id());
-			return new TileTextures(source, new TileDiskCache(cacheDir), config.downloads.maxConcurrentDownloads, userAgent(),
+			return new TileTextures(source, tileCache(source), config.downloads.maxConcurrentDownloads, userAgent(),
 					config.map.maxLoadedTiles);
 		});
+	}
+
+	/** The tiles of a source on disk; the in-game map and the one in the browser share them. */
+	public static TileDiskCache tileCache(TileSource source) {
+		return new TileDiskCache(FabricLoader.getInstance().getGameDir().resolve("cache").resolve(MOD_ID).resolve("tiles").resolve(source.id()));
 	}
 
 	public static void openMap(Minecraft client) {
@@ -184,6 +188,7 @@ public final class Pantograph implements ClientModInitializer {
 		layers = MapLayers.from(config);
 		library = CommandLibrary.load(libraryFile());
 		closeTiles();
+		BrowserBridge.closeTiles();
 		BrowserBridge.configure(config.browser);
 		if (client.getConnection() != null) {
 			ProjectionContext.resolve(client, config);
@@ -196,7 +201,7 @@ public final class Pantograph implements ClientModInitializer {
 	}
 
 	/** Identifies the application, as the OSM tile usage policy requires. */
-	private static String userAgent() {
+	public static String userAgent() {
 		return "Pantograph/" + VERSION + " (+" + SOURCES_URL + ") Minecraft/" + versionOf("minecraft");
 	}
 

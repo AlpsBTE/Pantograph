@@ -243,5 +243,10 @@
 	"pantograph.command.browser.failed": "Browser extension: port %s is in use, change browser.port in the config",
 	"pantograph.streetview.started": "Following Google Street View from your browser",
 	"pantograph.streetview.stopped": "Stopped following Google Street View",
-	"pantograph.browser.teleporting": "Teleporting to %s"
+	"pantograph.browser.teleporting": "Teleporting to %s",
+
+	"pantograph.map.web": "Open in your browser (e.g. on a second screen)",
+	"pantograph.web.unavailable": "The browser map isn't running (see /pantograph)",
+	"pantograph.web.disconnected": "No connection to Minecraft",
+	"pantograph.web.busy": "Minecraft is busy…"
 }

@@ -40,6 +40,27 @@ class BridgeRequestsTest {
 	}
 
 	@Test
+	void theOwnPageIsLetIn() {
+		assertTrue(BridgeRequests.allowed("1", "http://127.0.0.1:47480", "127.0.0.1:47480", PORT));
+		assertTrue(BridgeRequests.allowed("1", "http://localhost:47480", "localhost:47480", PORT));
+		// Other servers on this computer aren't it.
+		assertFalse(BridgeRequests.allowed("1", "http://127.0.0.1:8080", "127.0.0.1:47480", PORT));
+		assertFalse(BridgeRequests.allowed("1", "https://127.0.0.1:47480", "127.0.0.1:47480", PORT));
+		assertFalse(BridgeRequests.allowed("1", "http://127.0.0.1.evil.example:47480", "127.0.0.1:47480", PORT));
+	}
+
+	@Test
+	void onlyTheOwnPageUsesTheMap() {
+		assertTrue(BridgeRequests.fromOwnPage("POST", "http://127.0.0.1:47480", PORT));
+		assertTrue(BridgeRequests.fromOwnPage("GET", null, PORT));
+		// A browser always sends the origin with a POST.
+		assertFalse(BridgeRequests.fromOwnPage("POST", null, PORT));
+		assertFalse(BridgeRequests.fromOwnPage("POST", "chrome-extension://abcdefghijklmnop", PORT));
+		assertFalse(BridgeRequests.fromOwnPage("GET", "chrome-extension://abcdefghijklmnop", PORT));
+		assertFalse(BridgeRequests.fromOwnPage("POST", "http://127.0.0.1:8080", PORT));
+	}
+
+	@Test
 	void queryStrings() {
 		assertEquals(Map.of("lat", "48.2", "lon", "16.37"), BridgeRequests.query("lat=48.2&lon=16.37"));
 		assertEquals(Map.of("a", "x y", "b", ""), BridgeRequests.query("a=x%20y&b"));

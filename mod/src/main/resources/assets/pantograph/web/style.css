@@ -1,0 +1,99 @@
+/* The in-game map's look (Ui, Sidebar and MapContextMenu in the mod): square, dark, one blue accent. One GUI pixel is 2px. */
+:root {
+	--background: rgba(16, 20, 24, .9);
+	--border: #5a5f66;
+	--header: #1c2127;
+	--separator: #33373c;
+	--control: #2a3038;
+	--control-hover: #3a4350;
+	--accent: #4a90e2;
+	--selected: #2f5f9e;
+	--text-dim: #a0a0a0;
+	--text-disabled: #707070;
+	--gap: 8px;
+}
+
+*, *::before { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+	margin: 0;
+	overflow: hidden;
+	background: #ddd8d0;
+	color: #fff;
+	font: 14px/1.3 system-ui, sans-serif;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+#map {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	touch-action: none;
+}
+
+.panel {
+	background: var(--background);
+	border: 2px solid var(--border);
+}
+
+.buttons { position: fixed; display: flex; gap: 4px; }
+#toolbar { top: var(--gap); left: var(--gap); }
+#controls { left: var(--gap); top: 50%; transform: translateY(-50%); flex-direction: column; }
+
+button { font: inherit; color: inherit; cursor: pointer; }
+
+.buttons button, #sidebar-toggle {
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	padding: 0;
+	background: var(--control);
+	border: 2px solid var(--border);
+	border-radius: 0;
+}
+.buttons button:hover, #sidebar-toggle:hover { background: var(--control-hover); border-color: #fff; }
+/* Not the disabled attribute: that would also hide the tooltip saying why. */
+.buttons button[aria-disabled=true] { cursor: default; background: var(--control); border-color: var(--separator); }
+.buttons button[aria-disabled=true] img { opacity: .35; }
+#center[aria-pressed=true] { background: var(--selected); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The icons are 11 pixels wide, but only 9 without the room for their shadow: centre those. */
+button img { width: 22px; height: 22px; image-rendering: pixelated; transform: translate(2px, 2px); }
+
+#sidebar-toggle { position: fixed; top: var(--gap); right: var(--gap); }
+#sidebar {
+	position: fixed;
+	top: 56px;
+	right: var(--gap);
+	width: 280px;
+	max-height: calc(100% - 110px);
+	overflow: auto;
+}
+#sidebar h2 { margin: 0; padding: 6px 10px; font-size: 14px; font-weight: 600; background: var(--header); border-bottom: 2px solid var(--separator); }
+.layer { display: block; width: 100%; padding: 5px 10px 5px 32px; position: relative; text-align: left; background: none; border: 0; color: #d0d0d0; }
+.layer:hover { background: rgba(255, 255, 255, .19); }
+.layer small { display: block; color: #8a8f96; }
+.layer::before { content: ""; position: absolute; left: 10px; top: 8px; width: 12px; height: 12px; border: 2px solid #b0b5bc; border-radius: 50%; }
+.layer[aria-checked=true] { color: #fff; }
+.layer[aria-checked=true]::before { border-color: var(--accent); background: var(--accent); background-clip: content-box; padding: 2px; }
+
+#menu { position: fixed; min-width: 190px; max-width: 340px; padding: 4px; }
+#menu .title { padding: 3px 8px 5px; color: var(--text-dim); border-bottom: 2px solid var(--separator); margin-bottom: 4px; }
+#menu .title.later { border-top: 2px solid var(--separator); border-bottom: 0; margin: 4px 0 0; padding-top: 6px; }
+#menu button { display: block; width: 100%; padding: 4px 8px; text-align: left; background: none; border: 0; }
+#menu button:hover, #menu button:focus-visible { background: var(--selected); outline: 0; }
+#menu button[aria-disabled=true] { color: var(--text-disabled); background: none; cursor: default; }
+
+#notice { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); max-width: 50%; padding: 6px 10px; background: rgba(0, 0, 0, .75); }
+#notice.error { color: #ff8080; border-bottom: 2px solid #d04040; }
+#tooltip { position: fixed; padding: 4px 8px; white-space: pre; pointer-events: none; }
+
+#scale, #credits { position: fixed; bottom: var(--gap); padding: 4px 8px; background: rgba(0, 0, 0, .63); color: #b0b0b0; font-size: 12px; pointer-events: none; }
+#scale { left: var(--gap); display: flex; align-items: center; gap: 8px; }
+#scale-bar { height: 8px; border: 2px solid #fff; border-top: 0; }
+#credits { right: var(--gap); max-width: calc(100% - 260px); }
+#credits:empty { display: none; }

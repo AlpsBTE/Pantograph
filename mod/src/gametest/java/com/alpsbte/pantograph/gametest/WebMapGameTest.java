@@ -1,0 +1,212 @@
+package com.alpsbte.pantograph.gametest;
+
+import com.alpsbte.pantograph.Pantograph;
+import com.alpsbte.pantograph.browser.BrowserBridge;
+import com.alpsbte.pantograph.commands.CommandLibrary;
+import com.alpsbte.pantograph.projection.GeoPos;
+import com.alpsbte.pantograph.server.ServerChannel;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+
+/**
+ * The map in the browser, called as its page calls it: the page itself, the game's state, setting and moving points of a
+ * selection (with a stand-in plugin), running saved commands (with the stand-in WorldEdit), and that nobody else can.
+ * With {@code PANTOGRAPH_GAMETEST_BROWSER} set, that command is then run with the page's address, to try the page itself.
+ */
+public final class WebMapGameTest implements FabricClientGameTest {
+
+	private static final GeoPos VIENNA = new GeoPos(48.2082, 16.3738);
+
+	private final HttpClient http = HttpClient.newHttpClient();
+	private String origin;
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		int port = context.computeOnClient(client -> BrowserBridge.start(0));
+		this.origin = "http://127.0.0.1:" + port;
+		FakePlugin.install();
+		try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {
+			singleplayer.getConnection().waitForChunksRender();
+			context.waitFor(client -> ServerChannel.serverPlugin() != null, 100);
+			context.runOnClient(client -> {
+				Pantograph.selectLayer(Pantograph.layers().get(com.alpsbte.pantograph.tiles.MapLayers.OSM));
+				Pantograph.library().commands.clear();
+				Pantograph.library().commands.addAll(CommandLibrary.defaults().commands);
+			});
+
+			this.page(context);
+			this.othersAreKeptOut(context);
+
+			this.post(context, "/v1/actions/teleport", at(VIENNA.lat(), VIENNA.lon()));
+			this.waitForState(context, "the player in Vienna", state -> state.has("player")
+					&& Math.abs(state.getAsJsonObject("player").get("lat").getAsDouble() - VIENNA.lat()) < 1e-5);
+
+			this.selection(context);
+			this.commands(context);
+			this.browser(context);
+			Pantograph.LOGGER.info("Game test: browser map answered as expected on port {}", port);
+		} finally {
+			FakePlugin.uninstall();
+			context.runOnClient(client -> BrowserBridge.configure(Pantograph.config().browser));
+		}
+	}
+
+	private void page(ClientGameTestContext context) {
+		// Opened in a browser: without the bridge's header.
+		HttpResponse<String> page = this.send(context, HttpRequest.newBuilder(URI.create(this.origin + "/")).GET().build());
+		expect(page.statusCode() == 200 && page.body().contains("main.js")
+				&& page.headers().firstValue("Content-Security-Policy").orElse("").contains("frame-ancestors 'none'"), "the page", page);
+		for (String file : new String[] {"style.css", "main.js", "view.js", "tiles.js", "api.js", "icon/undo.png", "icon/redo.png", "icon/zoom_in.png",
+				"icon/zoom_out.png", "icon/center.png", "icon/sidebar.png", "icon/player_arrow.png", "icon/player_dot.png"}) {
+			HttpResponse<String> response = this.send(context, HttpRequest.newBuilder(URI.create(this.origin + "/" + file)).GET().build());
+			expect(response.statusCode() == 200, file, response);
+		}
+		JsonObject info = json(this.get(context, "/v1/map/info"));
+		expect(info.getAsJsonArray("layers").size() >= 6 && info.getAsJsonObject("texts").get("menu.pos1").getAsString().equals("Set pos1"),
+				"info: " + info, null);
+		// Unknown layers, and tiles that don't exist.
+		expect(this.get(context, "/v1/map/tiles/nope/1/0/0").statusCode() == 404, "unknown layer", null);
+		expect(this.get(context, "/v1/map/tiles/osm/1/2/0").statusCode() == 404, "tile outside the map", null);
+		expect(this.get(context, "/v1/map/tiles/osm/40/0/0").statusCode() == 404, "tile too deep", null);
+	}
+
+	/** Neither other pages, nor extensions, nor requests without an origin may use the map's own requests. */
+	private void othersAreKeptOut(ClientGameTestContext context) {
+		FakeWorldEdit.lastCommand = null;
+		for (String other : new String[] {"https://evil.example", "http://127.0.0.1:1", "chrome-extension://mcongmhghndgabeelebahhbegomgpkbo", null}) {
+			HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(this.origin + "/v1/map/commands/run"))
+					.header("X-Pantograph", "1").header("Content-Type", "application/json")
+					.POST(HttpRequest.BodyPublishers.ofString("{\"command\":\"//undo\"}"));
+			if (other != null) {
+				request.header("Origin", other);
+			}
+			HttpResponse<String> response = this.send(context, request.build());
+			expect(response.statusCode() == 403, "a command from " + other, response);
+		}
+		expect(this.send(context, HttpRequest.newBuilder(URI.create(this.origin + "/v1/map/state")).GET().build()).statusCode() == 403,
+				"the state without the header", null);
+		context.waitTicks(5);
+		expect(FakeWorldEdit.lastCommand == null, "nothing ran", null);
+	}
+
+	private void selection(ClientGameTestContext context) {
+		this.post(context, "/v1/actions/pos1", at(48.2085, 16.3732));
+		this.post(context, "/v1/actions/pos2", at(48.2079, 16.3746));
+		JsonObject selection = this.waitForState(context, "both corners",
+				state -> state.has("selection") && state.getAsJsonObject("selection").getAsJsonArray("markers").size() == 2).getAsJsonObject("selection");
+		expect(selection.get("movable").getAsBoolean() && selection.get("closed").getAsBoolean() && selection.getAsJsonArray("outline").size() >= 4,
+				"selection: " + selection, null);
+		JsonObject pos2 = selection.getAsJsonArray("markers").get(1).getAsJsonObject();
+
+		// Dragging shows the point elsewhere, without changing the selection.
+		String move = String.format(Locale.ROOT, "{\"index\":1,\"x\":%d,\"z\":%d,\"lat\":48.2076,\"lon\":16.375}",
+				pos2.get("x").getAsInt(), pos2.get("z").getAsInt());
+		JsonObject preview = json(this.post(context, "/v1/map/selection/preview", move)).getAsJsonObject("selection");
+		expect(near(preview.getAsJsonArray("markers"), 48.2076, 16.375), "preview: " + preview, null);
+		expect(json(this.get(context, "/v1/map/state")).getAsJsonObject("selection").equals(selection), "the preview changed nothing", null);
+
+		HttpResponse<String> moved = this.post(context, "/v1/map/selection/move", move);
+		expect(moved.statusCode() == 200 && json(moved).get("ok").getAsBoolean(), "move", moved);
+		this.waitForState(context, "the moved corner", state -> near(state.getAsJsonObject("selection").getAsJsonArray("markers"), 48.2076, 16.375)
+				&& state.has("notice") && state.getAsJsonObject("notice").get("text").getAsString().contains("Pos2"));
+
+		// The point isn't where it was anymore.
+		expect(this.post(context, "/v1/map/selection/move", move).statusCode() == 409, "a stale move", null);
+		expect(this.post(context, "/v1/map/selection/preview", move).statusCode() == 409, "a stale preview", null);
+	}
+
+	private void commands(ClientGameTestContext context) {
+		JsonArray commands = json(this.get(context, "/v1/map/commands")).getAsJsonArray("commands");
+		JsonObject first = commands.get(0).getAsJsonObject();
+		expect(commands.size() == 3 && first.get("command").getAsString().equals("//line orange") && first.get("enabled").getAsBoolean(),
+				"favourites: " + commands, null);
+		for (String[] run : new String[][] {{"//line orange", "/line orange"}, {"//undo", "/undo"}}) {
+			FakeWorldEdit.lastCommand = null;
+			HttpResponse<String> answer = this.post(context, "/v1/map/commands/run", "{\"command\":\"" + run[0] + "\"}");
+			expect(answer.statusCode() == 200 && json(answer).get("ok").getAsBoolean(), run[0], answer);
+			context.waitFor(client -> run[1].equals(FakeWorldEdit.lastCommand), 100);
+		}
+		FakeWorldEdit.lastCommand = null;
+		HttpResponse<String> unsaved = this.post(context, "/v1/map/commands/run", "{\"command\":\"//set tnt\"}");
+		context.waitTicks(5);
+		expect(unsaved.statusCode() == 403 && FakeWorldEdit.lastCommand == null, "a command that isn't saved", unsaved);
+	}
+
+	private void browser(ClientGameTestContext context) {
+		String command = System.getenv("PANTOGRAPH_GAMETEST_BROWSER");
+		if (command == null || command.isBlank()) {
+			return;
+		}
+		try {
+			Process process = new ProcessBuilder(command, this.origin + "/").inheritIO().start();
+			context.waitFor(client -> !process.isAlive(), 20 * 120);
+			expect(process.exitValue() == 0, "the browser test failed", null);
+		} catch (IOException e) {
+			throw new AssertionError(e);
+		}
+	}
+
+	private static boolean near(JsonArray markers, double lat, double lon) {
+		for (var marker : markers) {
+			JsonObject json = marker.getAsJsonObject();
+			// Within a block or so: markers are at block centres.
+			if (Math.abs(json.get("lat").getAsDouble() - lat) < 2e-5 && Math.abs(json.get("lon").getAsDouble() - lon) < 3e-5) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private JsonObject waitForState(ClientGameTestContext context, String what, java.util.function.Predicate<JsonObject> condition) {
+		JsonObject state = null;
+		for (int i = 0; i < 50; i++) {
+			state = json(this.get(context, "/v1/map/state"));
+			if (condition.test(state)) {
+				return state;
+			}
+			context.waitTicks(2);
+		}
+		throw new AssertionError("Browser map, " + what + ": " + state);
+	}
+
+	private static String at(double lat, double lon) {
+		return String.format(Locale.ROOT, "{\"lat\":%.6f,\"lon\":%.6f}", lat, lon);
+	}
+
+	private HttpResponse<String> get(ClientGameTestContext context, String path) {
+		return this.send(context, HttpRequest.newBuilder(URI.create(this.origin + path)).header("X-Pantograph", "1").GET().build());
+	}
+
+	private HttpResponse<String> post(ClientGameTestContext context, String path, String body) {
+		return this.send(context, HttpRequest.newBuilder(URI.create(this.origin + path)).header("X-Pantograph", "1").header("Origin", this.origin)
+				.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build());
+	}
+
+	/** Sends a request and lets the game run until it is answered. */
+	private HttpResponse<String> send(ClientGameTestContext context, HttpRequest request) {
+		CompletableFuture<HttpResponse<String>> future = this.http.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+		context.waitFor(client -> future.isDone(), 20 * 15);
+		return future.join();
+	}
+
+	private static JsonObject json(HttpResponse<String> response) {
+		return JsonParser.parseString(response.body()).getAsJsonObject();
+	}
+
+	private static void expect(boolean condition, String what, HttpResponse<String> response) {
+		if (!condition) {
+			throw new AssertionError("Browser map, " + what + (response == null ? "" : ": " + response.statusCode() + " " + response.body()));
+		}
+	}
+}

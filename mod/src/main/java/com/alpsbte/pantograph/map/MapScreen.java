@@ -1,6 +1,7 @@
 package com.alpsbte.pantograph.map;
 
 import com.alpsbte.pantograph.Pantograph;
+import com.alpsbte.pantograph.browser.BrowserBridge;
 import com.alpsbte.pantograph.commands.Blocks;
 import com.alpsbte.pantograph.commands.CommandLibrary;
 import com.alpsbte.pantograph.commands.CommandPanel;
@@ -29,6 +30,7 @@ import com.alpsbte.pantograph.players.PlayersSection;
 import com.alpsbte.pantograph.config.PantographConfig;
 import com.alpsbte.pantograph.tiles.MapLayer;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -160,6 +162,15 @@ public final class MapScreen extends Screen {
 		// Sidebar toggle next to it.
 		this.addRenderableWidget(this.iconButton("sidebar", Component.translatable("pantograph.map.sidebar"),
 				() -> sidebarOpen = !sidebarOpen, this.topRightX(2), PADDING));
+		// The map in the browser, e.g. for a second screen.
+		SpriteIconButton webButton = this.addRenderableWidget(this.iconButton("web", Component.translatable("pantograph.map.web"),
+				() -> {
+					URI uri = BrowserBridge.mapUri();
+					if (uri != null) {
+						MapActions.browser.accept(uri);
+					}
+				}, this.topRightX(3), PADDING));
+		this.updateButton(webButton, BrowserBridge.mapUri() == null ? Component.translatable("pantograph.web.unavailable") : null);
 
 		// The WorldEdit toolbar, top left: the panel with WorldEdit's commands first, in the accent colour as the main
 		// button; then the selection (change its type and clear it, both with WorldEdit's //sel, or take back its last
@@ -589,7 +600,7 @@ public final class MapScreen extends Screen {
 		int textWidth = this.font.width(notice.text());
 		// Centred, but clear of the buttons on both sides of the top row; below them if it doesn't fit between them.
 		int leftEdge = this.redoButton.getRight() + 2 * PADDING;
-		int right = this.topRightX(2) - 2 * PADDING;
+		int right = this.topRightX(3) - 2 * PADDING;
 		int x = Math.clamp((this.width - textWidth) / 2, leftEdge, Math.max(leftEdge, right - textWidth));
 		int y = PADDING + (BUTTON_SIZE - this.font.lineHeight) / 2 + 1;
 		if (x + textWidth > right) {

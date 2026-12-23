@@ -6,11 +6,13 @@ import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.browser.BrowserBridge;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.location.ProjectionContext;
+import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.map.MapScreen;
 import com.alpsbte.pantograph.server.ServerChannel;
 import com.alpsbte.pantograph.projection.ProjectionSettings;
 import com.alpsbte.pantograph.tiles.TileTextures;
 import com.mojang.brigadier.CommandDispatcher;
+import java.net.URI;
 import java.util.Locale;
 import java.util.Optional;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
@@ -22,7 +24,7 @@ import net.minecraft.network.chat.MutableComponent;
 
 /**
  * {@code /pantograph}: the player's real-world position and the projection in use, to compare with
- * the server's {@code /where}. {@code /pantograph map} opens the map, {@code /pantograph reload}
+ * the server's {@code /where}. {@code /pantograph map} opens the map, {@code /pantograph web} the one in the browser, {@code /pantograph reload}
  * reads the config again.
  */
 public final class PantographCommand {
@@ -35,6 +37,15 @@ public final class PantographCommand {
 				.then(literal("map").executes(context -> {
 					// Opening a screen from chat: wait until the chat screen has closed.
 					context.getSource().getClient().schedule(() -> Pantograph.openMap(context.getSource().getClient()));
+					return 1;
+				}))
+				.then(literal("web").executes(context -> {
+					URI uri = BrowserBridge.mapUri();
+					if (uri == null) {
+						context.getSource().sendError(Component.translatable("pantograph.web.unavailable"));
+						return 0;
+					}
+					MapActions.browser.accept(uri);
 					return 1;
 				}))
 				.then(literal("reload").executes(context -> {

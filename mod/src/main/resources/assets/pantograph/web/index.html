@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Pantograph</title>
+	<link rel="icon" href="icon/center.png">
+	<link rel="stylesheet" href="style.css">
+	<script type="module" src="main.js"></script>
+</head>
+<body>
+	<canvas id="map"></canvas>
+
+	<div id="toolbar" class="buttons">
+		<button id="undo"><img src="icon/undo.png" alt=""></button>
+		<button id="redo"><img src="icon/redo.png" alt=""></button>
+	</div>
+	<div id="controls" class="buttons">
+		<button id="zoom-in"><img src="icon/zoom_in.png" alt=""></button>
+		<button id="zoom-out"><img src="icon/zoom_out.png" alt=""></button>
+		<button id="center"><img src="icon/center.png" alt=""></button>
+	</div>
+
+	<button id="sidebar-toggle"><img src="icon/sidebar.png" alt=""></button>
+	<aside id="sidebar" class="panel" hidden>
+		<h2 id="layers-title"></h2>
+		<div id="layers" role="radiogroup" aria-labelledby="layers-title"></div>
+	</aside>
+
+	<div id="notice" role="status" hidden></div>
+	<div id="tooltip" class="panel" hidden></div>
+	<div id="menu" class="panel" role="menu" hidden></div>
+
+	<div id="scale"><span id="scale-bar"></span><span id="scale-label"></span></div>
+	<div id="credits"></div>
+</body>
+</html>

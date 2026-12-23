@@ -6,6 +6,9 @@ import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.server.Selections;
+import com.alpsbte.pantograph.tiles.TileDownloader;
+import com.alpsbte.pantograph.tiles.TileFetcher;
+import com.alpsbte.pantograph.commands.WorldEditCommands;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -21,6 +24,7 @@ import java.io.OutputStream;
 import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +33,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
@@ -38,7 +43,7 @@ import net.minecraft.network.chat.Component;
 /**
  * A small HTTP server on the loopback address for the Pantograph browser extension: it asks which of the map's
  * actions can be used at a spot, and runs them, as the map's right-click menu does; and has the player follow a
- * Street View ({@link StreetViewSync}).
+ * Street View ({@link StreetViewSync}). Also serves the map in the browser ({@link WebMap}).
  * {@link BridgeRequests} keeps web pages out.
  */
 public final class BrowserBridge {
@@ -47,6 +52,13 @@ public final class BrowserBridge {
 	public static final int API_VERSION = 1;
 	private static final int MAX_BODY_BYTES = 4096;
 	private static final int WORKERS = 4;
+	/** Tiles wait for tile servers, so they have threads of their own. As many as the page asks for at once. */
+	private static final int TILE_WORKERS = 4;
+	private static final String MAP_API = "/v1/map/";
+	private static final String TILES = MAP_API + "tiles/";
+	/** The page only loads its own files and can't be framed; tiles are drawn from blobs. */
+	private static final String PAGE_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+			+ "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 	/** How long a request waits for the game's render thread. */
 	private static final long GAME_TIMEOUT_MILLIS = 3_000;
 	/** How long setting a corner waits for the server's answer before answering "being set". */
@@ -58,6 +70,7 @@ public final class BrowserBridge {
 
 	private static HttpServer server;
 	private static ExecutorService workers;
+	private static ExecutorService tileWorkers;
 	private static State state = new State(false, 0, false);
 
 	private BrowserBridge() {}
@@ -86,6 +99,7 @@ public final class BrowserBridge {
 			// Setting a corner holds a thread for up to ANSWER_TIMEOUT_MILLIS; enough threads that Street View
 			// updates don't queue behind a few of those.
 			workers = Executors.newFixedThreadPool(WORKERS, Thread.ofPlatform().name("Pantograph browser bridge").daemon().factory());
+			tileWorkers = Executors.newFixedThreadPool(TILE_WORKERS, Thread.ofPlatform().name("Pantograph browser tiles").daemon().factory());
 			http.setExecutor(workers);
 			http.createContext("/", exchange -> handle(exchange, bound));
 			http.start();
@@ -112,26 +126,59 @@ public final class BrowserBridge {
 			workers.shutdownNow();
 			workers = null;
 		}
+		if (tileWorkers != null) {
+			tileWorkers.shutdownNow();
+			tileWorkers = null;
+		}
+		WebMap.closeTiles();
 		state = new State(false, 0, false);
+	}
+
+	/** Lets go of the tile servers of the map in the browser, e.g. after the layers changed. */
+	public static void closeTiles() {
+		WebMap.closeTiles();
 	}
 
 	public static synchronized State state() {
 		return state;
 	}
 
+	/** The address of the map in the browser, or null while the bridge isn't running. */
+	public static URI mapUri() {
+		State current = state();
+		return current.running() ? URI.create("http://127.0.0.1:" + current.port() + "/") : null;
+	}
+
 	private static void handle(HttpExchange exchange, int port) {
+		boolean handedOn = false;
 		try {
 			var headers = exchange.getRequestHeaders();
 			boolean single = headers.getOrDefault("Origin", List.of()).size() <= 1
 					&& headers.getOrDefault("Host", List.of()).size() <= 1;
+			String path = exchange.getRequestURI().getPath();
+			String method = exchange.getRequestMethod();
+			WebMap.PageFile file = WebMap.pageFile(path);
+			if (file != null && single && BridgeRequests.allowedHost(headers.getFirst("Host"), port)) {
+				// Opened like any page, so without the header. Nothing in it is private.
+				requireMethod(method, "GET");
+				respondPage(exchange, file);
+				return;
+			}
 			if (!single || !BridgeRequests.allowed(headers.getFirst(BridgeRequests.HEADER), headers.getFirst("Origin"), headers.getFirst("Host"), port)) {
 				// Also every CORS preflight: no web page gets an answer it can read.
 				respond(exchange, 403, error("Forbidden"));
 				return;
 			}
-			String path = exchange.getRequestURI().getPath();
-			String method = exchange.getRequestMethod();
-			if (path.equals("/v1/status")) {
+			if (path.startsWith(MAP_API) && !BridgeRequests.fromOwnPage(method, headers.getFirst("Origin"), port)) {
+				respond(exchange, 403, error("Forbidden"));
+				return;
+			}
+			if (path.startsWith(TILES)) {
+				requireMethod(method, "GET");
+				handedOn = handOnTile(exchange, path.substring(TILES.length()));
+			} else if (path.startsWith(MAP_API)) {
+				respond(exchange, 200, map(exchange, method, path.substring(MAP_API.length())));
+			} else if (path.equals("/v1/status")) {
 				requireMethod(method, "GET");
 				respond(exchange, 200, status());
 			} else if (path.equals("/v1/actions")) {
@@ -165,8 +212,105 @@ public final class BrowserBridge {
 			Pantograph.LOGGER.warn("Browser extension bridge: request failed", e);
 			respond(exchange, 500, error("Internal error"));
 		} finally {
-			exchange.close();
+			if (!handedOn) {
+				exchange.close();
+			}
 		}
+	}
+
+	/** Has a tile thread answer the request, and close it. @return false if the bridge is stopping */
+	private static boolean handOnTile(HttpExchange exchange, String tile) {
+		ExecutorService executor;
+		synchronized (BrowserBridge.class) {
+			executor = tileWorkers;
+		}
+		if (executor == null) {
+			return false;
+		}
+		try {
+			executor.execute(() -> {
+				try {
+					TileFetcher.Result result = WebMap.tile(tile);
+					if (result != null && result.data() != null) {
+						respond(exchange, 200, TileFetcher.contentType(result.data()), result.data());
+					} else {
+						// 404: the server has no such tile. 422: not usable as one. 503: worth another try.
+						TileDownloader.Failure failure = result == null ? TileDownloader.Failure.NOT_FOUND : result.failure();
+						respond(exchange, switch (failure) {
+							case NOT_FOUND -> 404;
+							case UNUSABLE -> 422;
+							case TEMPORARY -> 503;
+						}, error("No tile"));
+					}
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				} catch (RuntimeException e) {
+					Pantograph.LOGGER.warn("Browser map: tile {} failed", tile, e);
+					respond(exchange, 500, error("Internal error"));
+				} finally {
+					exchange.close();
+				}
+			});
+			return true;
+		} catch (RejectedExecutionException e) {
+			return false;
+		}
+	}
+
+	/** Requests of the map in the browser. */
+	private static JsonObject map(HttpExchange exchange, String method, String path) {
+		switch (path) {
+			case "info", "state", "commands" -> {
+				requireMethod(method, "GET");
+				return onGame(switch (path) {
+					case "info" -> WebMap::info;
+					case "state" -> WebMap::state;
+					default -> WebMap::commands;
+				});
+			}
+			case "commands/run" -> {
+				requireMethod(method, "POST");
+				String command = string(readBody(exchange), "command");
+				return onGame(() -> runCommand(command));
+			}
+			case "selection/preview", "selection/move" -> {
+				requireMethod(method, "POST");
+				JsonObject body = readBody(exchange);
+				GeoPos target = target(body.get("lat"), body.get("lon"));
+				int index = integer(body, "index");
+				int x = integer(body, "x");
+				int z = integer(body, "z");
+				return onGame(() -> {
+					JsonObject answer = null;
+					if (path.equals("selection/preview")) {
+						answer = WebMap.previewMove(index, x, z, target);
+					} else {
+						Selections.Notice notice = WebMap.move(index, x, z, target);
+						if (notice != null) {
+							answer = result(!notice.error(), notice.text());
+						}
+					}
+					if (answer == null) {
+						throw new RequestException(409, "The selection changed");
+					}
+					return answer;
+				});
+			}
+			default -> throw new RequestException(404, "Not found");
+		}
+	}
+
+	private static JsonObject runCommand(String command) {
+		if (!WebMap.mayRun(command)) {
+			throw new RequestException(403, "Not a saved command");
+		}
+		Component reason = WorldEditCommands.unavailableReason(command);
+		if (reason != null) {
+			return result(false, reason);
+		}
+		boolean sent = WorldEditCommands.run(command);
+		return result(sent, sent ? Component.translatable("pantograph.commands.running", command)
+				: Component.translatable("pantograph.menu.teleport.not_connected"));
 	}
 
 	private static JsonObject status() {
@@ -299,11 +443,22 @@ public final class BrowserBridge {
 	}
 
 	private static String session(JsonObject body) {
-		JsonElement session = body.get("session");
-		if (session == null || !session.isJsonPrimitive() || !session.getAsJsonPrimitive().isString()) {
-			throw new RequestException(400, "session missing");
+		return string(body, "session");
+	}
+
+	private static String string(JsonObject body, String name) {
+		JsonElement value = body.get(name);
+		if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+			throw new RequestException(400, name + " missing");
 		}
-		return session.getAsString();
+		return value.getAsString();
+	}
+
+	private static int integer(JsonObject body, String name) {
+		if (unwrap(body.get(name)) instanceof Number number && number.doubleValue() == number.intValue()) {
+			return number.intValue();
+		}
+		throw new RequestException(400, name + " must be a whole number");
 	}
 
 	private static JsonObject result(boolean ok, Component message) {
@@ -380,10 +535,26 @@ public final class BrowserBridge {
 		return json;
 	}
 
-	private static void respond(HttpExchange exchange, int status, JsonObject body) {
-		byte[] bytes = GSON.toJson(body).getBytes(StandardCharsets.UTF_8);
+	private static void respondPage(HttpExchange exchange, WebMap.PageFile file) {
 		try {
-			exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+			byte[] bytes = WebMap.read(file);
+			exchange.getResponseHeaders().set("Content-Security-Policy", PAGE_POLICY);
+			exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+			respond(exchange, 200, file.contentType(), bytes);
+		} catch (IOException e) {
+			Pantograph.LOGGER.warn("Browser map: could not read {}", file.resource(), e);
+			respond(exchange, 500, error("Internal error"));
+		}
+	}
+
+	private static void respond(HttpExchange exchange, int status, JsonObject body) {
+		respond(exchange, status, "application/json; charset=utf-8", GSON.toJson(body).getBytes(StandardCharsets.UTF_8));
+	}
+
+	private static void respond(HttpExchange exchange, int status, String contentType, byte[] bytes) {
+		try {
+			exchange.getResponseHeaders().set("Content-Type", contentType);
+			exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
 			exchange.getResponseHeaders().set("Cache-Control", "no-store");
 			exchange.sendResponseHeaders(status, bytes.length);
 			try (OutputStream out = exchange.getResponseBody()) {

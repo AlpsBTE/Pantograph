@@ -2,13 +2,8 @@
 
 ## terracore (BTE projection)
 
-The classes in `src/main/java/com/alpsbte/pantograph/projection/` named `DymaxionProjection`,
-`ConformalDymaxionProjection`, `BteDymaxionProjection` and `GeoMath`, and the data file
-`src/main/resources/com/alpsbte/pantograph/projection/conformal.gz`, are ported from the `geo` module of
-[terracore](https://github.com/BTE-France/terracore) (master as of 2026-12-17), which is a fork of
-Terra++ / Terra--. Changes: package names, the PorkLib/netty/Jackson dependencies were removed (the vector
-field is read with `DataInputStream`), and methods Pantograph doesn't use were dropped. The projection math
-is unchanged.
+The mod jar bundles the unmodified `terracore-geo` library of
+[terracore](https://github.com/BTE-France/terracore), a fork of Terra++ / Terra--.
 
 ```
 MIT License
@@ -32,6 +27,26 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+## PorkLib
+
+The mod jar bundles the unmodified `binary`, `common` and `unsafe` modules of
+[PorkLib](https://github.com/PorkStudios/PorkLib) by DaPorkchop_, which terracore uses. PorkLib is not covered by
+Pantograph's MIT license. Its license forbids commercial use:
+
+```
+Adapted from the Wizardry License
+
+Copyright (c) 2018-$today.year DaPorkchop_ and contributors
+
+Permission is hereby granted to any persons and/or organizations using this software to copy, modify, merge, publish, and distribute it. Said persons and/or organizations are not allowed to use the software or any derivatives of the work for commercial use or any other means to generate income, nor are they allowed to claim this software as their own.
+
+The persons and/or organizations are also disallowed from sub-licensing and/or trademarking this software without explicit permission from DaPorkchop_.
+
+Any persons and/or organizations using this software must disclose their source code and have it publicly available, include this license, provide sufficient credit to the original authors of the project (IE: DaPorkchop_), as well as provide a link to the original project.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON INFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ## Map tiles

@@ -30,10 +30,34 @@ fabricApi {
 	}
 }
 
+repositories {
+	maven {
+		// terracore and PorkLib, which it uses.
+		name = 'Smyler snapshots'
+		url = 'https://maven.smyler.net/snapshots/'
+		content {
+			includeGroup 'net.buildtheearth.terracore'
+			includeGroup 'net.daporkchop.lib'
+		}
+	}
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	implementation("net.buildtheearth.terracore:terracore-geo:${project.terracore_version}") {
+		// Minecraft ships Netty and Guava. Jackson is only used to parse projections from JSON.
+		exclude group: 'io.netty'
+		exclude group: 'com.google.guava'
+		exclude group: 'com.fasterxml.jackson.core'
+	}
+	// Nested into the mod jar; include isn't transitive, so the PorkLib modules terracore uses are listed too.
+	include("net.buildtheearth.terracore:terracore-geo:${project.terracore_version}")
+	include("net.daporkchop.lib:binary:${project.porklib_version}")
+	include("net.daporkchop.lib:common:${project.porklib_version}")
+	include("net.daporkchop.lib:unsafe:${project.porklib_version}")
 
 	// Wire format of the server channel, shared with the plugin. Its classes go into the mod jar.
 	implementation project(':protocol')

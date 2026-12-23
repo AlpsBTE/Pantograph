@@ -2,8 +2,8 @@ package com.alpsbte.pantograph.location;
 
 import com.alpsbte.pantograph.projection.BteProjection;
 import com.alpsbte.pantograph.projection.GeoPos;
-import com.alpsbte.pantograph.projection.OutOfProjectionBoundsException;
 import java.util.Optional;
+import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 

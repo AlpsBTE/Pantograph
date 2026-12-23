@@ -3,7 +3,7 @@ package com.alpsbte.pantograph.grid;
 import com.alpsbte.pantograph.map.MapView;
 import com.alpsbte.pantograph.projection.BteProjection;
 import com.alpsbte.pantograph.projection.GeoPos;
-import com.alpsbte.pantograph.projection.OutOfProjectionBoundsException;
+import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import java.util.Optional;
 
 /**

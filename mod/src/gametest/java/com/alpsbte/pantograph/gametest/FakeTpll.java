@@ -5,10 +5,10 @@ import static net.minecraft.commands.Commands.literal;
 
 import com.alpsbte.pantograph.projection.BteProjection;
 import com.alpsbte.pantograph.projection.GeoPos;
-import com.alpsbte.pantograph.projection.OutOfProjectionBoundsException;
 import com.alpsbte.pantograph.projection.ProjectionSettings;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import java.util.Locale;
+import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 

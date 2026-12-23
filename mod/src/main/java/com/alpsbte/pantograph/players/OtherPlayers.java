@@ -2,7 +2,6 @@ package com.alpsbte.pantograph.players;
 
 import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.projection.GeoPos;
-import com.alpsbte.pantograph.projection.OutOfProjectionBoundsException;
 import com.alpsbte.pantograph.protocol.Message;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -10,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.world.phys.Vec3;

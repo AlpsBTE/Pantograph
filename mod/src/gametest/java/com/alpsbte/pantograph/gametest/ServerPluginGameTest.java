@@ -307,7 +307,7 @@ public final class ServerPluginGameTest implements FabricClientGameTest {
 		double[] to = context.computeOnClient(client -> {
 			try {
 				return ((MapScreen) client.gui.screen()).guiPositionOf(ProjectionContext.projection().toGeo(toX + 0.5, toZ + 0.5));
-			} catch (com.alpsbte.pantograph.projection.OutOfProjectionBoundsException e) {
+			} catch (net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException e) {
 				throw new AssertionError(e);
 			}
 		});

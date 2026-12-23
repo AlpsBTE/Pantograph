@@ -1,9 +1,13 @@
 package com.alpsbte.pantograph.projection;
 
+import net.buildtheearth.terracore.geo.projection.GeographicProjection;
+import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
+import net.buildtheearth.terracore.geo.projection.dymaxion.BTEDymaxionProjection;
+
 /**
  * Minecraft X/Z ↔ WGS84, exactly as TerraPlusMinus maps them:
  * {@code offset(terrain_offset.x, terrain_offset.z) → scale(7318261.522857145) → flip vertical → BTE conformal dymaxion}.
- * Projection x is Minecraft X, projection y is Minecraft Z. One block is roughly one metre.
+ * The dymaxion projection itself comes from terracore. Projection x is Minecraft X, projection y is Minecraft Z. One block is roughly one metre.
  *
  * <p>Instances are immutable and thread-safe.
  */
@@ -12,7 +16,7 @@ public final class BteProjection {
 	/** The scale of the BTE generator settings ({@code bte_generator_settings.json5}). */
 	public static final double SCALE = 7318261.522857145;
 
-	private static final BteDymaxionProjection DYMAXION = new BteDymaxionProjection();
+	private static final GeographicProjection DYMAXION = new BTEDymaxionProjection();
 
 	private final ProjectionSettings settings;
 
@@ -34,6 +38,10 @@ public final class BteProjection {
 
 	/** lat/lon → Minecraft {X, Z}. */
 	public double[] fromGeo(GeoPos pos) throws OutOfProjectionBoundsException {
+		// terracore's own range check lets NaN through.
+		if (Double.isNaN(pos.lat()) || Double.isNaN(pos.lon())) {
+			throw OutOfProjectionBoundsException.get();
+		}
 		double[] p = DYMAXION.fromGeo(pos.lon(), pos.lat());
 		double x = p[0] * SCALE + this.settings.xOffset();
 		double z = -p[1] * SCALE + this.settings.zOffset();

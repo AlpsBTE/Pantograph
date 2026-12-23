@@ -3,6 +3,7 @@ package com.alpsbte.pantograph.projection;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import org.junit.jupiter.api.Test;
 
 class BteProjectionTest {
@@ -85,5 +86,6 @@ class BteProjectionTest {
 	void outsideTheMapThrows() {
 		assertThrows(OutOfProjectionBoundsException.class, () -> DEFAULT.toGeo(1e9, 1e9));
 		assertThrows(OutOfProjectionBoundsException.class, () -> DEFAULT.fromGeo(new GeoPos(91, 0)));
+		assertThrows(OutOfProjectionBoundsException.class, () -> DEFAULT.fromGeo(new GeoPos(Double.NaN, 0)));
 	}
 }

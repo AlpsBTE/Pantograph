@@ -113,8 +113,12 @@ public final class MapScreen extends Screen {
 			event -> event.keycode() == '+' || event.keycode() == '=' || event.keycode() == SDLK_KP_PLUS);
 	private static final Shortcut ZOOM_OUT = new Shortcut(Component.literal("-"),
 			event -> event.keycode() == '-' || event.keycode() == SDLK_KP_MINUS);
+	/** Backspace takes back a point like it takes back a character. */
+	private static final Shortcut REMOVE_POINT = new Shortcut(Component.literal("Backspace"),
+			event -> event.key() == InputConstants.KEY_BACKSPACE && modifiers(event, false, false));
 	private static final Shortcut CLEAR = new Shortcut(Component.literal("C"), event -> event.keycode() == 'c' && modifiers(event, false, false));
 	private SpriteIconButton selectionTypeButton;
+	private SpriteIconButton selectionRemovePointButton;
 	private SpriteIconButton selectionClearButton;
 	/** The selection marker under the mouse, found while drawing the map. */
 	private WorldEditSelection.Marker hoveredMarker = null;
@@ -138,13 +142,16 @@ public final class MapScreen extends Screen {
 		this.addRenderableWidget(this.iconButton("sidebar", Component.translatable("pantograph.map.sidebar"),
 				() -> sidebarOpen = !sidebarOpen, this.topRightX(2), PADDING));
 
-		// WorldEdit selection, top left: change its type, clear it. Both just run WorldEdit's //sel.
+		// WorldEdit selection, top left: change its type and clear it, both with WorldEdit's //sel, or take back its last point.
 		// Created in the order they are shown, which is also the keyboard focus order.
 		this.selectionTypeButton = this.addRenderableWidget(this.iconButton("selection_type",
 				Component.translatable("pantograph.map.selection_type"), this::openSelectionTypeMenu, this.topLeftX(1), PADDING));
 		this.selectionClearButton = this.addRenderableWidget(this.iconButton("selection_clear",
 				Component.translatable("pantograph.map.selection_clear"), this::clearSelection, this.topLeftX(2), PADDING));
 		this.withKey(this.selectionClearButton, CLEAR);
+		this.selectionRemovePointButton = this.addRenderableWidget(this.iconButton("selection_remove_point",
+				Component.translatable("pantograph.map.selection_remove_point"), this::removeLastPoint, this.topLeftX(3), PADDING));
+		this.withKey(this.selectionRemovePointButton, REMOVE_POINT);
 		this.updateToolbar();
 
 		this.sidebar = new Sidebar(this.font, List.of(
@@ -189,6 +196,7 @@ public final class MapScreen extends Screen {
 	private void updateToolbar() {
 		Component sel = this.selCommandUnavailableReason();
 		this.updateButton(this.selectionTypeButton, sel);
+		this.updateButton(this.selectionRemovePointButton, this.removePointUnavailableReason());
 		this.updateButton(this.selectionClearButton, sel);
 	}
 
@@ -212,6 +220,31 @@ public final class MapScreen extends Screen {
 		return connection.getCommands().getRoot().getChild(SEL) == null
 				? Component.translatable("pantograph.map.selection_unavailable")
 				: null;
+	}
+
+	/** Why the last point of the selection can't be removed, or null if it can. */
+	private Component removePointUnavailableReason() {
+		ServerChannel.ServerPlugin plugin = ServerChannel.serverPlugin();
+		if (this.minecraft.getConnection() == null) {
+			return Component.translatable("pantograph.menu.teleport.not_connected");
+		}
+		if (plugin == null || !plugin.canRemovePoints()) {
+			return Component.translatable("pantograph.map.selection_remove_point.unsupported");
+		}
+		PantographConfig.Selection settings = Pantograph.config().selection;
+		if (!settings.show && !settings.onMinimap) {
+			// Without it we don't receive the selection, so we don't know its points.
+			return Component.translatable("pantograph.map.selection_remove_point.hidden");
+		}
+		return WorldEditSelection.lastAdded() < 0 ? Component.translatable("pantograph.map.selection_remove_point.none") : null;
+	}
+
+	/** Asks the server to remove the point added last. */
+	private void removeLastPoint() {
+		int index = WorldEditSelection.lastAdded();
+		if (index >= 0 && this.removePointUnavailableReason() == null) {
+			Selections.remove(index, WorldEditSelection.current().points().get(index));
+		}
 	}
 
 	/** Runs {@code //sel} without a type: WorldEdit clears the selection. */
@@ -435,7 +468,7 @@ public final class MapScreen extends Screen {
 		}
 		int textWidth = this.font.width(notice.text());
 		// Centred, but clear of the buttons on both sides of the top row; below them if it doesn't fit between them.
-		int leftEdge = this.topLeftX(2) + BUTTON_SIZE + 2 * PADDING;
+		int leftEdge = this.topLeftX(3) + BUTTON_SIZE + 2 * PADDING;
 		int right = this.topRightX(2) - 2 * PADDING;
 		int x = Math.clamp((this.width - textWidth) / 2, leftEdge, Math.max(leftEdge, right - textWidth));
 		int y = PADDING + (BUTTON_SIZE - this.font.lineHeight) / 2 + 1;

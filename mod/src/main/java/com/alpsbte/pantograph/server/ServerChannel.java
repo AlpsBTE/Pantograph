@@ -66,6 +66,11 @@ public final class ServerChannel {
 			return this.canSelect() && this.protocol >= PantographProtocol.VERSION_MOVE_POINT;
 		}
 
+		/** Whether the plugin can remove points of the selection ({@link Message.RemovePoint}). */
+		public boolean canRemovePoints() {
+			return this.canSelect() && this.protocol >= PantographProtocol.VERSION_REMOVE_POINT;
+		}
+
 		/** Whether the plugin can set WorldEdit selections ({@link Message.SelectPosition}). */
 		public boolean canSelect() {
 			return this.usable() && this.protocol >= PantographProtocol.VERSION_SELECTION
@@ -197,6 +202,7 @@ public final class ServerChannel {
 			}
 			case Message.PlayerPositions positions -> OtherPlayers.update(positions);
 			case Message.PositionSelected selected -> Selections.onResult(selected);
+			case Message.PointRemoved removed -> Selections.onRemoved(removed);
 			case Message.Selection selection -> WorldEditSelection.update(selection);
 			default -> Pantograph.LOGGER.debug("Ignoring message {}", message);
 		}

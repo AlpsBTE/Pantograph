@@ -71,13 +71,28 @@ public final class Selections {
 	 * @param from the point as the server last sent it
 	 */
 	public static void move(int index, Message.SelectionPoint from, int toX, int toZ) {
-		int corner = from.primary() ? Message.SelectPosition.PRIMARY : Message.SelectPosition.SECONDARY;
+		int corner = from.corner();
 		if (ServerChannel.send(new Message.MovePoint(index, from.x(), from.z(), toX, toZ))) {
 			WorldEditSelection.moveSent();
 			show(Component.translatable("pantograph.selection.moving", corner), false, PENDING_MILLIS);
 		} else {
 			WorldEditSelection.cancelMove();
 			show(Component.translatable("pantograph.selection.failed", corner), true, ERROR_MILLIS);
+		}
+	}
+
+	/**
+	 * Asks the server to remove a point of the selection.
+	 *
+	 * @param index the point's index in the selection as the server last sent it
+	 */
+	public static void remove(int index, Message.SelectionPoint point) {
+		int corner = point.corner();
+		if (ServerChannel.send(new Message.RemovePoint(index, point.x(), point.z()))) {
+			WorldEditSelection.cancelMove();
+			show(Component.translatable("pantograph.selection.removing", corner), false, PENDING_MILLIS);
+		} else {
+			show(Component.translatable("pantograph.selection.remove_failed", corner), true, ERROR_MILLIS);
 		}
 	}
 
@@ -89,7 +104,7 @@ public final class Selections {
 		}
 		int corner = result.corner();
 		if (result.status() == Message.Status.OK) {
-			String coordinates = String.format(Locale.ROOT, "%d, %d, %d", result.x(), result.y(), result.z());
+			String coordinates = coordinates(result.x(), result.y(), result.z());
 			Component text = Component.translatable("pantograph.selection.ok", corner, coordinates);
 			String world = ProjectionContext.world();
 			if (world != null && !world.equals(result.world())) {
@@ -98,12 +113,29 @@ public final class Selections {
 			}
 			show(text, false, RESULT_MILLIS);
 		} else {
-			String key = "pantograph.selection.status." + result.status().name().toLowerCase(Locale.ROOT);
-			Component reason = result.status() == Message.Status.OTHER_WORLD
-					? Component.translatable(key, result.world())
-					: Component.translatable(key);
-			show(Component.translatable("pantograph.selection.error", corner, reason), true, ERROR_MILLIS);
+			show(Component.translatable("pantograph.selection.error", corner, reason(result.status(), result.world())), true, ERROR_MILLIS);
 		}
+	}
+
+	static void onRemoved(Message.PointRemoved result) {
+		int corner = result.corner();
+		if (result.status() == Message.Status.OK) {
+			String coordinates = coordinates(result.x(), result.y(), result.z());
+			show(Component.translatable("pantograph.selection.removed", corner, coordinates), false, RESULT_MILLIS);
+		} else {
+			show(Component.translatable("pantograph.selection.remove_error", corner, reason(result.status(), result.world())), true,
+					ERROR_MILLIS);
+		}
+	}
+
+	private static String coordinates(int x, int y, int z) {
+		return String.format(Locale.ROOT, "%d, %d, %d", x, y, z);
+	}
+
+	/** Why the server didn't do it, e.g. "the selection changed meanwhile". */
+	private static Component reason(Message.Status status, String world) {
+		String key = "pantograph.selection.status." + status.name().toLowerCase(Locale.ROOT);
+		return status == Message.Status.OTHER_WORLD ? Component.translatable(key, world) : Component.translatable(key);
 	}
 
 	private static void show(Component text, boolean error, long millis) {

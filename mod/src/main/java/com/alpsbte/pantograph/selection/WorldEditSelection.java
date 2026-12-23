@@ -6,7 +6,9 @@ import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.protocol.Message;
 import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Objects;
 
 /**
@@ -51,6 +53,8 @@ public final class WorldEditSelection {
 	private static final long PENDING_MOVE_MILLIS = 15_000;
 
 	private static Message.Selection current = Message.Selection.NONE;
+	/** Index of the point we last saw being added or moved, or -1 if we didn't see it (then the last one counts). */
+	private static int lastChanged = -1;
 	private static Move move = null;
 	/** When the server was asked to make the move; 0 while it's still being dragged. */
 	private static long moveSentAt = 0;
@@ -61,9 +65,55 @@ public final class WorldEditSelection {
 
 	/** A new selection from the server. Ends a move waiting for it; a selection changed under a drag cancels the drag. */
 	public static void update(Message.Selection selection) {
+		lastChanged = changedPoint(current, selection, lastChanged);
 		current = selection;
 		move = null;
 		placed = null;
+	}
+
+	/**
+	 * The point added (or moved) last, which "remove last point" removes: the one we saw change last, else the last in
+	 * WorldEdit's order (a polygon's newest corner, a cuboid's pos2). -1 if there is none that can be removed.
+	 */
+	public static int lastAdded() {
+		int count = current.points().size();
+		if (current.empty() || count == 0 || current.shape() == Message.Shape.BOX) {
+			return -1;
+		}
+		return lastChanged >= 0 && lastChanged < count ? lastChanged : count - 1;
+	}
+
+	/**
+	 * Which point of {@code after} is the one that changed since {@code before}: the only point at a column where
+	 * {@code before} had none. Else (nothing new, or a whole new selection): still {@code previous} if nothing was
+	 * removed, or -1 for "unknown".
+	 */
+	static int changedPoint(Message.Selection before, Message.Selection after, int previous) {
+		if (before.empty() || !before.world().equals(after.world()) || before.shape() != after.shape()) {
+			return -1;
+		}
+		// By column: a polygon's points all share minY, which a new corner can change.
+		Set<Long> known = new HashSet<>();
+		for (Message.SelectionPoint old : before.points()) {
+			known.add(column(old));
+		}
+		int found = -1;
+		for (int i = 0; i < after.points().size(); i++) {
+			if (!known.contains(column(after.points().get(i)))) {
+				if (found >= 0) {
+					return -1; // more than one: a new selection
+				}
+				found = i;
+			}
+		}
+		if (found >= 0) {
+			return found;
+		}
+		return after.points().size() < before.points().size() ? -1 : previous;
+	}
+
+	private static long column(Message.SelectionPoint point) {
+		return (long) point.x() << 32 | (point.z() & 0xFFFFFFFFL);
 	}
 
 	/** Starts dragging a point. */

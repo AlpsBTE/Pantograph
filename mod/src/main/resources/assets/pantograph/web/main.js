@@ -8,6 +8,7 @@ import {el, setTip} from './dom.js';
 import {setMapTip} from './tooltip.js';
 import {Settings, section} from './sidebar.js';
 import {BlockGeometry, JourneyMapRegions, drawGrid} from './overlays.js';
+import {drawText, layoutText, onTextLoaded, setFontRevision, textElements} from './text.js';
 
 const POLL_MILLIS = 100;
 const RECONNECT_MILLIS = 1000;
@@ -47,6 +48,8 @@ let preview = null;
 let menuTarget = null;
 /** Why the last thing done here failed: {text, until}. The game doesn't know of it, so it has no notice for it. */
 let failure = null;
+/** The notice on the page: made again only when it changes. */
+let shownNotice = null;
 
 const ratio = () => window.devicePixelRatio || 1;
 const text = key => info?.texts[key] ?? '';
@@ -75,6 +78,11 @@ const tiles = new TileStore(redraw);
 const panel = new CommandPanel($('panel'), text, act);
 const settings = new Settings($('settings'), act);
 const journeyMap = new JourneyMapRegions(redraw);
+onTextLoaded(() => {
+	shownNotice = null;
+	updateNotice();
+	redraw();
+});
 
 function draw() {
 	if (!view) {
@@ -193,8 +201,6 @@ function drawPlayers() {
 	const u = GUI_SCALE * ratio();
 	const side = headSide();
 	context.font = `${8 * u}px Minecraft, system-ui, sans-serif`;
-	context.textAlign = 'left';
-	context.textBaseline = 'alphabetic';
 	for (const player of state.players) {
 		const [x, y] = view.toScreen(player);
 		const left = Math.round(x - side / 2);
@@ -208,16 +214,12 @@ function drawPlayers() {
 			context.imageSmoothingEnabled = true;
 		}
 		if (player.name) {
-			const width = player.name.reduce((sum, [part]) => sum + context.measureText(part).width, 0);
-			let textX = Math.round(x - width / 2);
+			const name = layoutText(context, player.name, u);
+			const textX = Math.round(x - name.width / 2);
 			const textY = Math.round(state.namesAbove ? top - 11 * u : top + side + 2 * u);
 			context.fillStyle = 'rgba(0, 0, 0, .56)';
-			context.fillRect(textX - 2 * u, textY - u, width + 3 * u, 10 * u);
-			for (const [part, color] of player.name) {
-				context.fillStyle = color ?? '#ffffff';
-				context.fillText(part, textX, textY + 7 * u);
-				textX += context.measureText(part).width;
-			}
+			context.fillRect(textX - 2 * u, textY - u, name.width + 3 * u, 10 * u);
+			drawText(context, name, textX, textY, u);
 		}
 	}
 }
@@ -311,6 +313,7 @@ async function poll() {
 		const asked = performance.now();
 		const {lat, lon} = view.width ? view.fromScreen(view.width / 2, view.height / 2) : {};
 		state = await get(lat === undefined ? 'map/state' : `map/state?lat=${lat}&lon=${lon}`);
+		setFontRevision(state.fonts);
 		problem = null;
 		movePlayer(state.player);
 		if (preview?.doneAt && preview.doneAt < asked) {
@@ -347,12 +350,17 @@ function updateNotice() {
 	if (failure && failure.until < Date.now()) {
 		failure = null;
 	}
-	const notice = problem ? {text: problem, error: true} : failure ? {text: failure.text, error: true} : state.notice ?? (state.unavailable && {text: state.unavailable});
+	const own = problem ?? failure?.text;
+	const notice = own ? {runs: [[own, null]], error: true} : state.notice ?? (state.unavailable && {runs: [[state.unavailable, null]]});
 	const element = $('notice');
 	// The text stays while it fades out.
 	element.classList.toggle('gone', !notice);
 	if (notice) {
-		setText(element, notice.text);
+		const content = JSON.stringify(notice);
+		if (content !== shownNotice) {
+			shownNotice = content;
+			element.replaceChildren(...textElements(notice.runs, notice.error ? '#ff8080' : '#ffffff'));
+		}
 		element.classList.toggle('error', Boolean(notice.error));
 		placeNotice(element);
 	}
@@ -627,7 +635,7 @@ canvas.addEventListener('contextmenu', async event => {
 		entries.push(title, ...commands.map(command => {
 			const entry = menuEntry(command.name, command, () => run(command.command));
 			setTip(entry, command.reason ? `${command.command}\n${command.reason}` : command.command);
-			if (panel.blocks.list.length > 0) {
+			if (panel.blocks.list.length > 0) { // else they are still loading
 				entry.prepend(panel.blocks.icon(patternOf(command.command)));
 			}
 			return entry;

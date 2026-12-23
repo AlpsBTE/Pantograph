@@ -43,6 +43,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 /**
  * A small HTTP server on the loopback address for the Pantograph browser extension: it asks which of the map's
@@ -62,6 +63,7 @@ public final class BrowserBridge {
 	private static final String TILES = MAP_API + "tiles/";
 	private static final String ICONS = MAP_API + "icons.png";
 	private static final String HEADS = MAP_API + "heads/";
+	private static final String GLYPH = MAP_API + "glyph";
 	private static final String REGIONS = MAP_API + "journeymap/";
 	/** The page only loads its own files and can't be framed; blobs are the block icons, which it fetches itself. */
 	private static final String PAGE_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; "
@@ -195,6 +197,10 @@ public final class BrowserBridge {
 			} else if (path.startsWith(HEADS)) {
 				requireMethod(method, "GET");
 				respondImage(exchange, GameTextures.head(uuid(path.substring(HEADS.length()))));
+			} else if (path.equals(GLYPH)) {
+				requireMethod(method, "GET");
+				Map<String, String> query = query(exchange);
+				respondImage(exchange, GameTextures.glyph(font(query), integer(query, "character")));
 			} else if (path.startsWith(REGIONS)) {
 				requireMethod(method, "GET");
 				Map<String, String> query = query(exchange);
@@ -291,6 +297,10 @@ public final class BrowserBridge {
 				requireMethod(method, "GET");
 				return BlockIcons.get().index();
 			}
+			case "font" -> {
+				requireMethod(method, "GET");
+				return GameTextures.describeFont(font(query(exchange)));
+			}
 			case "complete" -> {
 				requireMethod(method, "GET");
 				return complete(query(exchange));
@@ -335,6 +345,11 @@ public final class BrowserBridge {
 					default -> WebMap::commands;
 				});
 			}
+			case "commands/check" -> {
+				requireMethod(method, "GET");
+				String command = query(exchange).getOrDefault("command", "").strip();
+				return onGame(() -> WebMap.check(command));
+			}
 			case "commands/run" -> {
 				requireMethod(method, "POST");
 				String command = text(readBody(exchange), "command").strip();
@@ -365,6 +380,14 @@ public final class BrowserBridge {
 			}
 			default -> throw new RequestException(404, "Not found");
 		}
+	}
+
+	private static Identifier font(Map<String, String> query) {
+		Identifier font = Identifier.tryParse(query.getOrDefault("font", ""));
+		if (font == null || font.getPath().isEmpty()) {
+			throw new RequestException(400, "font must be a font's id");
+		}
+		return font;
 	}
 
 	/** The server's completions of a command line; none if it doesn't answer in time. */

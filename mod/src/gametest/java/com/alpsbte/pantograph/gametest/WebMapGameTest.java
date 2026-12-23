@@ -87,11 +87,11 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		HttpResponse<String> page = this.send(context, HttpRequest.newBuilder(URI.create(this.origin + "/")).GET().build());
 		expect(page.statusCode() == 200 && page.body().contains("main.js")
 				&& page.headers().firstValue("Content-Security-Policy").orElse("").contains("frame-ancestors 'none'"), "the page", page);
-		for (String file : new String[] {"style.css", "main.js", "view.js", "tiles.js", "api.js", "panel.js", "commandtext.js", "sidebar.js", "overlays.js", "tooltip.js",
+		for (String file : new String[] {"style.css", "main.js", "view.js", "tiles.js", "api.js", "panel.js", "commandtext.js", "sidebar.js", "overlays.js", "tooltip.js", "text.js",
 				"dom.js", "font.ttf", "icon/tooltip_background.png", "icon/tooltip_frame.png",
 				"icon/button.png", "icon/button_highlighted.png", "icon/button_disabled.png", "icon/commands.png",
 				"icon/selection_type.png", "icon/selection_clear.png", "icon/selection_remove_point.png", "icon/undo.png", "icon/redo.png", "icon/zoom_in.png",
-				"icon/zoom_out.png", "icon/center.png", "icon/sidebar.png", "icon/player_arrow.png", "icon/player_dot.png"}) {
+				"icon/zoom_out.png", "icon/center.png", "icon/sidebar.png", "icon/player_arrow.png", "icon/player_dot.png", "icon/logo.png"}) {
 			HttpResponse<String> response = this.send(context, HttpRequest.newBuilder(URI.create(this.origin + "/" + file)).GET().build());
 			expect(response.statusCode() == 200, file, response);
 		}
@@ -156,7 +156,7 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		HttpResponse<String> moved = this.post(context, "/v1/map/selection/move", move);
 		expect(moved.statusCode() == 200 && json(moved).get("ok").getAsBoolean(), "move", moved);
 		this.waitForState(context, "the moved corner", state -> near(state.getAsJsonObject("selection").getAsJsonArray("markers"), 48.2076, 16.375)
-				&& state.has("notice") && state.getAsJsonObject("notice").get("text").getAsString().contains("Pos2"));
+				&& state.has("notice") && state.getAsJsonObject("notice").get("runs").toString().contains("Pos2"));
 
 		// The point isn't where it was anymore.
 		expect(this.post(context, "/v1/map/selection/move", move).statusCode() == 409, "a stale move", null);
@@ -173,6 +173,12 @@ public final class WebMapGameTest implements FabricClientGameTest {
 			HttpResponse<String> answer = this.post(context, "/v1/map/commands/run", "{\"command\":\"" + run[0] + "\"}");
 			expect(answer.statusCode() == 200 && json(answer).get("ok").getAsBoolean(), run[0], answer);
 			context.waitFor(client -> run[1].equals(FakeWorldEdit.lastCommand), 100);
+		}
+		this.waitForState(context, "WorldEdit's answer in its colours", state -> state.has("notice")
+				&& state.getAsJsonObject("notice").get("runs").toString().startsWith("[[\"\ue130 \",\"#ff55ff\"],[\"Operation\",\"#ff55ff\",{\"bold\":true}]"));
+		for (Object[] check : new Object[][] {{"//set%20stone", true}, {"//nothing%20stone", false}, {"/time%20set%20day", false}}) {
+			JsonObject answer = json(this.get(context, "/v1/map/commands/check?command=" + check[0]));
+			expect(answer.get("enabled").getAsBoolean() == (boolean) check[1] && answer.has("reason") != (boolean) check[1], check[0] + ": " + answer, null);
 		}
 		FakeWorldEdit.lastCommand = null;
 		// Not WorldEdit's: only if saved.
@@ -270,8 +276,17 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		context.runOnClient(client -> somebodyElse());
 		JsonObject player = this.waitForState(context, "another player", state -> state.getAsJsonArray("players").size() == 1)
 				.getAsJsonArray("players").get(0).getAsJsonObject();
-		expect(player.get("name").toString().equals("[[\"Somebody\",null]]") && player.get("tooltip").getAsString().startsWith("Somebody\n"),
+		expect(player.get("name").toString().equals("[[\"\ue130 \",\"#ffffff\"],[\"Some\",\"#aaaaaa\"],[\"body\",\"#aaaaaa\",{\"bold\":true}]]") && player.get("tooltip").getAsString().startsWith("\ue130 Somebody\n"),
 				"player: " + player, null);
+		// The badge is drawn as a picture, and the spaces may go backwards.
+		JsonObject font = json(this.get(context, "/v1/map/font?font=minecraft:default"));
+		expect(font.getAsJsonObject("pictures").keySet().equals(java.util.Set.of("\ue130"))
+				&& font.getAsJsonObject("pictures").getAsJsonArray("\ue130").toString().equals("[20.0,7.0,7,21.0]")
+				&& font.getAsJsonObject("spaces").get("\uf800").getAsDouble() < -3000, "the font: " + font, null);
+		HttpResponse<String> badge = this.get(context, "/v1/map/glyph?font=minecraft:default&character=" + (int) '\ue130');
+		expect(badge.statusCode() == 200 && badge.headers().firstValue("Content-Type").orElse("").equals("image/png"), "the badge", badge);
+		expect(this.get(context, "/v1/map/glyph?font=minecraft:default&character=1").statusCode() == 404, "a character that isn't there", null);
+		expect(this.get(context, "/v1/map/font?font=Not%20a%20font").statusCode() == 400, "a broken font id", null);
 		HttpResponse<String> head = this.get(context, "/v1/map/heads/" + player.get("id").getAsString());
 		expect(head.statusCode() == 200 && head.headers().firstValue("Content-Type").orElse("").equals("image/png"), "their head", head);
 		expect(this.get(context, "/v1/map/heads/nobody").statusCode() == 400, "a head without an id", null);
@@ -282,7 +297,7 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		try {
 			double[] at = ProjectionContext.projection().fromGeo(new GeoPos(48.2088, 16.3722));
 			OtherPlayers.update(new Message.PlayerPositions(java.util.List.of(
-					new Message.PlayerPosition(new UUID(1, 2), "Somebody", "Terra1", at[0], at[1], 171))));
+					new Message.PlayerPosition(new UUID(1, 2), "§f\ue130 §7Some§lbody", "Terra1", at[0], at[1], 171))));
 		} catch (OutOfProjectionBoundsException e) {
 			throw new AssertionError(e);
 		}

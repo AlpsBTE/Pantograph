@@ -245,7 +245,7 @@
 	"pantograph.streetview.stopped": "Stopped following Google Street View",
 	"pantograph.browser.teleporting": "Teleporting to %s",
 
-	"pantograph.map.web": "Open in your browser (e.g. on a second screen)",
+	"pantograph.map.web": "Open in your browser",
 	"pantograph.web.unavailable": "The browser map isn't running (see /pantograph)",
 	"pantograph.web.disconnected": "No connection to Minecraft",
 	"pantograph.web.busy": "Minecraft is busy…",

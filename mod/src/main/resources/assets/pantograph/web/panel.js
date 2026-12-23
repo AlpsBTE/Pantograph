@@ -69,6 +69,28 @@ class Blocks {
 	}
 }
 
+/** Makes a request that runs once at a time; asked for meanwhile, it runs again afterwards, for what is there by then. */
+function latest(what, request) {
+	let running = false;
+	let wanted = false;
+	return async () => {
+		wanted = true;
+		if (running) {
+			return;
+		}
+		running = true;
+		while (wanted) {
+			wanted = false;
+			try {
+				await request();
+			} catch (error) {
+				console.warn(`${what}: ${error.message}`);
+			}
+		}
+		running = false;
+	};
+}
+
 export class CommandPanel {
 	/** What the game offers: operations, saved commands and patterns. Null until it has answered. */
 	data = null;
@@ -83,6 +105,8 @@ export class CommandPanel {
 	/** The server's last completions, and the line they are for. */
 	completions = {line: '', list: []};
 	highlighted = -1;
+	/** The last answer whether the editor's command can be run: {command, reason (null: it can)}. */
+	checked = null;
 	/** The item whose delete was clicked once. */
 	armed = null;
 
@@ -122,9 +146,13 @@ export class CommandPanel {
 	open(tab) {
 		this.element.hidden = false;
 		this.#switchTab(tab);
+		this.#loadBlocks();
+	}
+
+	/** Without them the rest still works; asked for again the next time. */
+	#loadBlocks() {
 		if (this.blocks.list.length === 0 && !this.loadingBlocks) {
 			this.loadingBlocks = true;
-			// Without them the rest still works; asked for again the next time.
 			this.blocks.load().catch(error => console.warn(`Blocks: ${error.message}`)).finally(() => {
 				this.loadingBlocks = false;
 				this.#showList();
@@ -165,8 +193,11 @@ export class CommandPanel {
 		this.loading = true;
 		try {
 			this.data = await get('map/panel');
+			this.#loadBlocks(); // the right-click menu shows them too
+			this.checked = null;
 			if (this.isOpen) {
 				this.#show();
+				this.#check();
 			}
 		} catch (error) {
 			console.warn(`Panel: ${error.message}`); // the next report asks again
@@ -401,6 +432,7 @@ export class CommandPanel {
 
 	#edit(kind, item, {name, text, favorite}, returnTo) {
 		this.editor = {kind, item, favorite, returnTo};
+		this.checked = null;
 		this.tab = `${kind}s`;
 		this.name.value = name;
 		this.content.value = text;
@@ -470,7 +502,7 @@ export class CommandPanel {
 					? {tooltip: this.text('delete_confirm'), className: 'danger armed'} : {className: 'danger'}),
 				el('span', {className: 'preview'}),
 				kind === 'command' && this.#button(this.text('run'), () => this.act('map/commands/run', {command}),
-					{reason: blank, tooltip: this.text('run.tooltip', command)}),
+					{reason: blank ?? this.checked?.reason ?? null, tooltip: this.text('run.tooltip', command)}),
 				this.#button(this.text('cancel'), () => this.#closeEditor()),
 				this.#button(this.text('save'), () => this.#save(), {reason: blank, className: 'primary'})
 			].filter(Boolean));
@@ -498,6 +530,20 @@ export class CommandPanel {
 		this.saveStar.replaceChildren(star);
 	}
 
+	/** Asks the game whether the editor's command can be run. */
+	#check = latest('Command', async () => {
+		const command = this.content.value.trim();
+		if (this.editor?.kind !== 'command' || isBlankCommand(command) || command === this.checked?.command) {
+			return;
+		}
+		const {reason = null} = await get(`map/commands/check?${new URLSearchParams({command})}`);
+		const changed = reason !== (this.checked?.reason ?? null);
+		this.checked = {command, reason};
+		if (changed) {
+			this.#showFooter();
+		}
+	});
+
 	// The list: suggestions for the field being typed in, or the saved items
 
 	/** After typing: other rows, from the top. */
@@ -509,6 +555,7 @@ export class CommandPanel {
 		this.#showList();
 		this.list.scrollTop = 0;
 		this.#showFooter();
+		this.#check();
 		this.#complete();
 	}
 
@@ -519,29 +566,16 @@ export class CommandPanel {
 		return {field, prefix, line: prefix + field.value, cursor: field.selectionStart ?? field.value.length};
 	}
 
-	/** Asks the server for completions: one request at a time, always for the latest text. */
-	async #complete() {
+	/** Asks the server for completions. */
+	#complete = latest('Completions', async () => {
 		if (!this.editor && this.tab !== 'run') {
 			return;
 		}
-		this.wantCompletions = true;
-		if (this.completingNow) {
-			return;
-		}
-		this.completingNow = true;
-		while (this.wantCompletions) {
-			this.wantCompletions = false;
-			const {prefix, line, cursor} = this.#line();
-			try {
-				const query = new URLSearchParams({line, cursor: prefix.length + cursor});
-				this.completions = {line, list: (await get(`map/complete?${query}`)).completions};
-				this.#showList();
-			} catch (error) {
-				console.warn(`Completions: ${error.message}`);
-			}
-		}
-		this.completingNow = false;
-	}
+		const {prefix, line, cursor} = this.#line();
+		const query = new URLSearchParams({line, cursor: prefix.length + cursor});
+		this.completions = {line, list: (await get(`map/complete?${query}`)).completions};
+		this.#showList();
+	});
 
 	/** The last answer, as far as it still fits what has been typed since: so the list doesn't flicker. */
 	#fittingCompletions(line, cursor) {

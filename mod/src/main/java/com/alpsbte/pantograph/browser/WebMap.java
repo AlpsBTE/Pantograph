@@ -42,7 +42,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.Style;
+import net.minecraft.util.StringDecomposer;
 import net.minecraft.util.StringUtil;
 
 /**
@@ -92,7 +94,7 @@ final class WebMap {
 		Map<String, PageFile> files = new HashMap<>();
 		add(files, "/", "text/html; charset=utf-8", () -> asset("web/index.html"));
 		add(files, "/style.css", "text/css; charset=utf-8", () -> asset("web/style.css"));
-		for (String script : List.of("main", "view", "tiles", "api", "dom", "panel", "commandtext", "sidebar", "overlays", "tooltip")) {
+		for (String script : List.of("main", "view", "tiles", "api", "dom", "panel", "commandtext", "sidebar", "overlays", "tooltip", "text")) {
 			add(files, "/" + script + ".js", "text/javascript; charset=utf-8", () -> asset("web/" + script + ".js"));
 		}
 		for (String icon : List.of("undo", "redo", "zoom_in", "zoom_out", "center", "sidebar", "commands", "selection_type", "selection_clear",
@@ -108,6 +110,7 @@ final class WebMap {
 		for (String part : List.of("background", "frame")) {
 			addIcon(files, "tooltip_" + part, () -> GameTextures.read("textures/gui/sprites/tooltip/" + part + ".png"));
 		}
+		addIcon(files, "logo", () -> asset("web/logo.png"));
 		add(files, "/font.ttf", "font/ttf", GameTextures::font);
 		return Map.copyOf(files);
 	}
@@ -255,6 +258,7 @@ final class WebMap {
 			}
 		}
 		json.add("players", players);
+		json.addProperty("fonts", GameTextures.fontRevision());
 		json.addProperty("headSize", playerSettings.headSize);
 		json.addProperty("namesAbove", playerSettings.namePosition == PantographConfig.Players.NamePosition.ABOVE);
 
@@ -286,7 +290,7 @@ final class WebMap {
 		Selections.Notice notice = Selections.notice();
 		if (notice != null) {
 			JsonObject entry = new JsonObject();
-			entry.addProperty("text", notice.text().getString());
+			entry.add("runs", runs(notice.text()));
 			entry.addProperty("error", notice.error());
 			json.add("notice", entry);
 		}
@@ -299,21 +303,60 @@ final class WebMap {
 		return json;
 	}
 
-	/** A text as [[text, colour or null]]. */
-	private static JsonArray runs(Component text) {
+	/**
+	 * A text as [[text, colour or null, style]], with the old formatting codes (§) applied as the game does. The style is
+	 * left out if there is none: {font, bold, italic, underlined, strikethrough, obfuscated}.
+	 */
+	static JsonArray runs(Component text) {
 		JsonArray runs = new JsonArray();
-		text.visit((style, part) -> {
-			JsonArray run = new JsonArray();
-			run.add(part);
-			run.add(style.getColor() == null ? null : color(style.getColor().getValue()));
-			runs.add(run);
-			return Optional.empty();
-		}, Style.EMPTY);
+		StringBuilder part = new StringBuilder();
+		Style[] current = {Style.EMPTY};
+		StringDecomposer.iterateFormatted(text, Style.EMPTY, (position, style, character) -> {
+			if (!(style.getFont() instanceof FontDescription.Resource)) {
+				return true; // an item's or a player's picture, not a character
+			}
+			if (!style.equals(current[0])) {
+				addRun(runs, part, current[0]);
+				current[0] = style;
+			}
+			part.appendCodePoint(character);
+			return true;
+		});
+		addRun(runs, part, current[0]);
 		return runs;
 	}
 
+	private static void addRun(JsonArray runs, StringBuilder part, Style style) {
+		if (part.isEmpty()) {
+			return;
+		}
+		JsonArray run = new JsonArray();
+		run.add(part.toString());
+		run.add(style.getColor() == null ? null : color(style.getColor().getValue()));
+		JsonObject looks = new JsonObject();
+		if (style.getFont() instanceof FontDescription.Resource font && !font.equals(FontDescription.DEFAULT)) {
+			looks.addProperty("font", font.id().toString());
+		}
+		addFlag(looks, "bold", style.isBold());
+		addFlag(looks, "italic", style.isItalic());
+		addFlag(looks, "underlined", style.isUnderlined());
+		addFlag(looks, "strikethrough", style.isStrikethrough());
+		addFlag(looks, "obfuscated", style.isObfuscated());
+		if (!looks.isEmpty()) {
+			run.add(looks);
+		}
+		runs.add(run);
+		part.setLength(0);
+	}
+
+	private static void addFlag(JsonObject json, String name, boolean value) {
+		if (value) {
+			json.addProperty(name, true);
+		}
+	}
+
 	private static String lines(List<Component> text) {
-		return String.join("\n", text.stream().map(Component::getString).toList());
+		return String.join("\n", text.stream().map(StringDecomposer::getPlainText).toList());
 	}
 
 	private static String color(int rgb) {
@@ -474,6 +517,11 @@ final class WebMap {
 	/** Whether the page may run a command: WorldEdit's, which start with two slashes, and any the player saved. */
 	static boolean mayRun(String command) {
 		return isWorldEdit(command) || Pantograph.library().commands.stream().anyMatch(saved -> command.equals(saved.command.strip()));
+	}
+
+	/** Whether a command can be run from the page, and if not, why. */
+	static JsonObject check(String command) {
+		return availability(mayRun(command) ? WorldEditCommands.unavailableReason(command) : Component.translatable("pantograph.web.only_worldedit"));
 	}
 
 	private static boolean isWorldEdit(String command) {

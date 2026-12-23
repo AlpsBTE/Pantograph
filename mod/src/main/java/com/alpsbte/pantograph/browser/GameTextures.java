@@ -2,6 +2,7 @@ package com.alpsbte.pantograph.browser;
 
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.map.PlayerHeads;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -11,7 +12,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -24,14 +27,55 @@ import net.minecraft.server.packs.resources.Resource;
 /** The game's own looks for the map in the browser, with the player's resource packs: its font, buttons and player heads. */
 final class GameTextures {
 
-	private static final String FONT = "default";
+	private static final Identifier DEFAULT_FONT = Identifier.withDefaultNamespace("default");
 	private static final int FACE = 8;
 	private static final int SKIN_SIZE = 64;
 
 	/** More rectangles than any letter has, and few enough for a font file: only menu pictures have more. */
 	private static final int MAX_RECTANGLES = 2000;
 
-	private static byte[] font = null;
+	/**
+	 * Where a character is in an image, in the image's pixels; {@code scale}: font pixels per image pixel;
+	 * {@code picture}: whether it is one, rather than a letter.
+	 */
+	private record Cell(Identifier file, int x, int y, int width, int height, int ascent, double scale, boolean picture) {}
+
+	/** A font's characters: all of them, and those from images. */
+	private static final class LoadedFont {
+		final SortedMap<Integer, PixelFont.Glyph> glyphs = new TreeMap<>();
+		final Map<Integer, Cell> cells = new HashMap<>();
+	}
+
+	/** The fonts read since the resource packs last changed. Reading them is slow, and locks only this. */
+	private static final class Fonts {
+		private final Map<Identifier, LoadedFont> loaded = new HashMap<>();
+		/** The default font for the browser. */
+		private byte[] file = null;
+
+		synchronized LoadedFont load(Identifier id) {
+			LoadedFont font = this.loaded.get(id);
+			if (font == null) {
+				font = new LoadedFont();
+				addFont(id, font, 0);
+				if (!id.equals(DEFAULT_FONT)) {
+					// Only the default font is written to a file; the others needn't keep their shapes.
+					font.glyphs.replaceAll((character, glyph) -> new PixelFont.Glyph(List.of(), glyph.advance()));
+				}
+				this.loaded.put(id, font);
+			}
+			return font;
+		}
+
+		synchronized byte[] file() throws IOException {
+			if (this.file == null) {
+				this.file = PixelFont.write(this.load(DEFAULT_FONT).glyphs);
+			}
+			return this.file;
+		}
+	}
+
+	private static volatile Fonts fonts = new Fonts();
+	private static volatile int revision = 0;
 
 	private GameTextures() {}
 
@@ -42,53 +86,99 @@ final class GameTextures {
 		}
 	}
 
-	/** Reads the font again when next asked for. */
-	static synchronized void clear() {
-		font = null;
+	/** Reads the fonts again when next asked for. Render thread only, which never waits for one being read. */
+	static void clear() {
+		fonts = new Fonts();
+		revision++;
+	}
+
+	/** Changes when the fonts may have. */
+	static int fontRevision() {
+		return revision;
 	}
 
 	/**
 	 * The game's font as a TrueType font: its bitmap glyphs, so the Latin, Greek and Cyrillic ones. For others the
 	 * browser takes its own font.
 	 */
-	static synchronized byte[] font() throws IOException {
-		if (font == null) {
-			SortedMap<Integer, PixelFont.Glyph> glyphs = new TreeMap<>();
-			addFont(FONT, glyphs, 0);
-			font = PixelFont.write(glyphs);
+	static byte[] font() throws IOException {
+		return fonts.file();
+	}
+
+	/**
+	 * What the page can't draw with {@link #font}: a font's pictures as {character: [width, height, ascent, advance]}, and
+	 * its spaces as {character: advance}, which may be negative. In font pixels. Not on the render thread: may read many files.
+	 */
+	static JsonObject describeFont(Identifier id) {
+		Fonts current = fonts;
+		LoadedFont font = current.load(id);
+		LoadedFont letters = current.load(DEFAULT_FONT);
+		JsonObject pictures = new JsonObject();
+		font.cells.forEach((character, cell) -> {
+			// Other fonts often include the default one.
+			if (cell.picture() || !cell.equals(letters.cells.get(character))) {
+				JsonArray size = new JsonArray();
+				size.add(cell.width() * cell.scale());
+				size.add(cell.height() * cell.scale());
+				size.add(cell.ascent());
+				size.add(font.glyphs.get(character).advance());
+				pictures.add(Character.toString(character), size);
+			}
+		});
+		JsonObject spaces = new JsonObject();
+		font.glyphs.forEach((character, glyph) -> {
+			if (character != ' ' && !font.cells.containsKey(character)) {
+				spaces.addProperty(Character.toString(character), glyph.advance());
+			}
+		});
+		JsonObject json = new JsonObject();
+		json.add("pictures", pictures);
+		json.add("spaces", spaces);
+		return json;
+	}
+
+	/** A character's picture, in its own colours. Null if the font has none, or it can't be read. */
+	static byte[] glyph(Identifier font, int character) {
+		Cell cell = fonts.load(font).cells.get(character);
+		if (cell == null) {
+			return null;
 		}
-		return font;
+		try {
+			return png(image(cell.file()).getSubimage(cell.x(), cell.y(), cell.width(), cell.height()));
+		} catch (IOException e) {
+			Pantograph.LOGGER.warn("Browser map: could not read {}", cell.file(), e);
+			return null;
+		}
 	}
 
 	/**
 	 * Adds a font's glyphs; those that are there already come first in the game too. Every resource pack may have a part
 	 * of the font: they add up, the topmost pack first.
 	 */
-	private static void addFont(String name, SortedMap<Integer, PixelFont.Glyph> glyphs, int depth) {
-		for (Resource part : Minecraft.getInstance().getResourceManager().getResourceStack(Identifier.withDefaultNamespace("font/" + name + ".json")).reversed()) {
+	private static void addFont(Identifier id, LoadedFont font, int depth) {
+		for (Resource part : Minecraft.getInstance().getResourceManager().getResourceStack(id.withPath(path -> "font/" + path + ".json")).reversed()) {
 			try (Reader reader = part.openAsReader()) {
 				for (JsonElement provider : JsonParser.parseReader(reader).getAsJsonObject().getAsJsonArray("providers")) {
-					addProvider(provider.getAsJsonObject(), glyphs, depth);
+					addProvider(provider.getAsJsonObject(), font, depth);
 				}
 			} catch (IOException | RuntimeException e) {
-				Pantograph.LOGGER.warn("Browser map: could not read the font {} of {}", name, part.sourcePackId(), e);
+				Pantograph.LOGGER.warn("Browser map: could not read the font {} of {}", id, part.sourcePackId(), e);
 			}
 		}
 	}
 
 	/** One that can't be read is left out, not the rest of the font. */
-	private static void addProvider(JsonObject provider, SortedMap<Integer, PixelFont.Glyph> glyphs, int depth) {
+	private static void addProvider(JsonObject provider, LoadedFont font, int depth) {
 		try {
 			switch (provider.get("type").getAsString()) {
 				case "reference" -> {
-					Identifier id = Identifier.parse(provider.get("id").getAsString());
-					if (depth < 4 && id.getNamespace().equals(Identifier.DEFAULT_NAMESPACE)) {
-						addFont(id.getPath(), glyphs, depth + 1);
+					if (depth < 4) {
+						addFont(Identifier.parse(provider.get("id").getAsString()), font, depth + 1);
 					}
 				}
 				case "space" -> provider.getAsJsonObject("advances").asMap().forEach((character, advance) ->
-						glyphs.putIfAbsent(character.codePointAt(0), new PixelFont.Glyph(List.of(), advance.getAsDouble())));
-				case "bitmap" -> addBitmap(provider, glyphs);
+						font.glyphs.putIfAbsent(character.codePointAt(0), new PixelFont.Glyph(List.of(), advance.getAsDouble())));
+				case "bitmap" -> addBitmap(provider, font);
 				default -> { } // unifont and TrueType fonts
 			}
 		} catch (IOException | RuntimeException e) {
@@ -96,36 +186,52 @@ final class GameTextures {
 		}
 	}
 
-	private static void addBitmap(JsonObject provider, SortedMap<Integer, PixelFont.Glyph> glyphs) throws IOException {
-		Identifier file = Identifier.parse(provider.get("file").getAsString()).withPrefix("textures/");
-		BufferedImage image;
+	private static BufferedImage image(Identifier file) throws IOException {
 		try (InputStream in = Minecraft.getInstance().getResourceManager().open(file)) {
-			image = ImageIO.read(in);
+			BufferedImage image = ImageIO.read(in);
+			if (image == null) {
+				throw new IOException("Not an image: " + file);
+			}
+			return image;
 		}
+	}
+
+	private static void addBitmap(JsonObject provider, LoadedFont font) throws IOException {
+		Identifier file = Identifier.parse(provider.get("file").getAsString()).withPrefix("textures/");
+		BufferedImage image = image(file);
 		int height = provider.has("height") ? provider.get("height").getAsInt() : 8;
 		int ascent = provider.get("ascent").getAsInt();
 		var rows = provider.getAsJsonArray("chars");
 		int cellHeight = image.getHeight() / rows.size();
+		double scale = (double) height / cellHeight;
 		for (int row = 0; row < rows.size(); row++) {
 			int[] characters = rows.get(row).getAsString().codePoints().toArray();
 			int cellWidth = image.getWidth() / characters.length;
 			for (int column = 0; column < characters.length; column++) {
-				if (characters[column] == 0 || glyphs.containsKey(characters[column])) {
+				int character = characters[column];
+				if (character == 0 || font.glyphs.containsKey(character)) {
 					continue;
 				}
+				int left = column * cellWidth;
+				int top = row * cellHeight;
 				boolean[][] pixels = new boolean[cellHeight][cellWidth];
-				boolean colored = false;
+				boolean white = true;
 				for (int y = 0; y < cellHeight; y++) {
 					for (int x = 0; x < cellWidth; x++) {
-						int color = image.getRGB(column * cellWidth + x, row * cellHeight + y);
+						int color = image.getRGB(left + x, top + y);
 						pixels[y][x] = color >>> 24 != 0;
-						colored |= pixels[y][x] && ((color >> 16 & 0xFF) != (color & 0xFF) || (color >> 8 & 0xFF) != (color & 0xFF));
+						white &= !pixels[y][x] || color == 0xFFFFFFFF;
 					}
 				}
-				PixelFont.Glyph glyph = PixelFont.glyph(pixels, ascent, (double) height / cellHeight);
-				// A font has no colours: a picture (servers have badges and menus as characters) would be a solid block. Just its space.
-				boolean picture = colored || glyph.rectangles().size() > MAX_RECTANGLES;
-				glyphs.put(characters[column], picture ? new PixelFont.Glyph(List.of(), glyph.advance()) : glyph);
+				PixelFont.Glyph glyph = PixelFont.glyph(pixels, ascent, scale);
+				// The font file has no colours: a picture (servers have badges and menus as characters) would be a solid block.
+				// There it is just its space, and the page draws it itself where it can.
+				boolean picture = !white || glyph.rectangles().size() > MAX_RECTANGLES || Character.getType(character) == Character.PRIVATE_USE;
+				if (picture) {
+					glyph = new PixelFont.Glyph(List.of(), glyph.advance());
+				}
+				font.cells.put(character, new Cell(file, left, top, cellWidth, cellHeight, ascent, scale, picture));
+				font.glyphs.put(character, glyph);
 			}
 		}
 	}

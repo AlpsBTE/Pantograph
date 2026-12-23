@@ -75,7 +75,7 @@ public final class FakeWorldEdit implements ModInitializer {
 						context.getSource().sendFailure(Component.literal("Does not match a valid block type: 'nope'"));
 						return 0;
 					}
-					context.getSource().sendSuccess(() -> Component.literal("Operation completed (42 blocks affected)."), false);
+					context.getSource().sendSuccess(() -> Component.literal("§d\ue130 §lOperation§r§d completed (42 blocks affected)."), false);
 					return 1;
 				}));
 	}

@@ -37,6 +37,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -140,8 +141,11 @@ final class WebMap {
 
 	// Tiles
 
-	/** The tile at {@code <layer id>/<z>/<x>/<y>}; null if there is no such layer or tile. Blocks; not on the render thread. */
-	static TileFetcher.Result tile(String path) throws InterruptedException {
+	/**
+	 * The tile at {@code <layer id>/<z>/<x>/<y>}; null if there is no such layer or tile, or it isn't wanted anymore.
+	 * Blocks; not on the render thread.
+	 */
+	static TileFetcher.Result tile(String path, BooleanSupplier wanted) throws InterruptedException {
 		String[] parts = path.split("/");
 		if (parts.length < 4) {
 			return null;
@@ -168,7 +172,7 @@ final class WebMap {
 			fetcher = fetchers.computeIfAbsent(id, unused -> new TileFetcher(layer.source(), Pantograph.tileCache(layer.source()),
 					Pantograph.config().downloads.maxConcurrentDownloads, Pantograph.userAgent()));
 		}
-		return fetcher.fetch(key);
+		return fetcher.fetch(key, wanted);
 	}
 
 	/** Closes the connections to the tile servers; they are opened again when needed (with the current layers). */
@@ -184,6 +188,7 @@ final class WebMap {
 	/** What stays the same while the game runs (until the config is reloaded): layers, zooms and texts. */
 	static JsonObject info() {
 		JsonObject json = new JsonObject();
+		json.addProperty("revision", infoRevision());
 		json.addProperty("version", Pantograph.version());
 		json.addProperty("defaultZoom", Pantograph.config().map.defaultZoom);
 		json.addProperty("maxZoom", Pantograph.config().map.maxZoom);
@@ -221,6 +226,11 @@ final class WebMap {
 		}
 		json.add("texts", texts);
 		return json;
+	}
+
+	/** Changes when {@link #info} may have: with the config, and the language. */
+	private static int infoRevision() {
+		return Objects.hash(System.identityHashCode(Pantograph.layers()), System.identityHashCode(Language.getInstance()));
 	}
 
 	/**
@@ -300,6 +310,7 @@ final class WebMap {
 		json.add("removePoint", availability(MapActions.removePointUnavailableReason(minecraft)));
 		json.addProperty("shape", WorldEditSelection.current().shape().name());
 		json.addProperty("panel", panelRevision(minecraft));
+		json.addProperty("info", infoRevision());
 		return json;
 	}
 
@@ -490,6 +501,10 @@ final class WebMap {
 		if (block == null || point == null || WorldEditSelection.dragging()) {
 			return null;
 		}
+		if (block[0] == fromX && block[1] == fromZ) {
+			// Just a click. The server would still put the point on the ground, wherever it was.
+			return new Selections.Notice(Component.empty(), false, 0, 0);
+		}
 		WorldEditSelection.startDrag(new WorldEditSelection.Marker(index, point, target));
 		if (!WorldEditSelection.dragTo(block[0], block[1])) {
 			return null;
@@ -533,7 +548,7 @@ final class WebMap {
 		return text.length() <= MAX_TEXT_LENGTH && text.codePoints().allMatch(StringUtil::isAllowedChatCharacter);
 	}
 
-	/** Changes when {@link #panel} would: with the library, and the commands the server offers. */
+	/** Changes when {@link #panel} would: with the library, the commands the server offers, and the language. */
 	private static String panelRevision(Minecraft minecraft) {
 		int library = 1;
 		for (List<? extends CommandLibrary.Item> items : List.of(Pantograph.library().commands, Pantograph.library().patterns)) {
@@ -543,7 +558,8 @@ final class WebMap {
 			library = 31 * library + items.size();
 		}
 		ClientPacketListener connection = minecraft.getConnection();
-		return library + "/" + (connection == null ? 0 : System.identityHashCode(connection.getCommands()));
+		return library + "/" + (connection == null ? 0 : System.identityHashCode(connection.getCommands()))
+				+ "/" + System.identityHashCode(Language.getInstance());
 	}
 
 	/** What the WorldEdit panel offers: its commands, the selection types, and the saved commands and patterns. */

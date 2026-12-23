@@ -28,9 +28,11 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -40,6 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -57,8 +60,6 @@ public final class BrowserBridge {
 	public static final int API_VERSION = 1;
 	private static final int MAX_BODY_BYTES = 4096;
 	private static final int WORKERS = 4;
-	/** Tiles wait for tile servers, so they have threads of their own. As many as the page asks for at once. */
-	private static final int TILE_WORKERS = 4;
 	private static final String MAP_API = "/v1/map/";
 	private static final String TILES = MAP_API + "tiles/";
 	private static final String ICONS = MAP_API + "icons.png";
@@ -79,7 +80,12 @@ public final class BrowserBridge {
 
 	private static HttpServer server;
 	private static ExecutorService workers;
+	/**
+	 * Tiles wait for tile servers, so they have threads of their own: as many as needed, so that cached tiles don't wait for a
+	 * slow server. There are few: a page has few requests at once, and those it gave up end soon ({@link TileRequests}).
+	 */
 	private static ExecutorService tileWorkers;
+	private static final TileRequests tileRequests = new TileRequests();
 	private static State state = new State(false, 0, false);
 
 	private BrowserBridge() {}
@@ -108,7 +114,7 @@ public final class BrowserBridge {
 			// Setting a corner holds a thread for up to ANSWER_TIMEOUT_MILLIS; enough threads that Street View
 			// updates don't queue behind a few of those.
 			workers = Executors.newFixedThreadPool(WORKERS, Thread.ofPlatform().name("Pantograph browser bridge").daemon().factory());
-			tileWorkers = Executors.newFixedThreadPool(TILE_WORKERS, Thread.ofPlatform().name("Pantograph browser tiles").daemon().factory());
+			tileWorkers = Executors.newCachedThreadPool(Thread.ofPlatform().name("Pantograph browser tiles").daemon().factory());
 			http.setExecutor(workers);
 			http.createContext("/", exchange -> handle(exchange, bound));
 			http.start();
@@ -260,13 +266,15 @@ public final class BrowserBridge {
 		if (executor == null) {
 			return false;
 		}
+		BooleanSupplier wanted = wanted(query(exchange));
 		try {
 			executor.execute(() -> {
 				try {
-					TileFetcher.Result result = WebMap.tile(tile);
+					TileFetcher.Result result = WebMap.tile(tile, wanted);
 					if (result != null && result.data() != null) {
 						respond(exchange, 200, TileFetcher.contentType(result.data()), result.data());
 					} else {
+						// Nobody reads the answer if it isn't wanted anymore.
 						// 404: the server has no such tile. 422: not usable as one. 503: worth another try.
 						TileDownloader.Failure failure = result == null ? TileDownloader.Failure.NOT_FOUND : result.failure();
 						respond(exchange, switch (failure) {
@@ -288,6 +296,27 @@ public final class BrowserBridge {
 		} catch (RejectedExecutionException e) {
 			return false;
 		}
+	}
+
+	/** Whether the page still wants the tile of this request: {page, number, wanted: the earlier ones it still wants}. */
+	private static BooleanSupplier wanted(Map<String, String> query) {
+		String page = query.get("page");
+		if (page == null) {
+			return () -> true;
+		}
+		int number = integer(query, "number");
+		Set<Integer> others = new HashSet<>();
+		try {
+			for (String other : query.getOrDefault("wanted", "").split(",")) {
+				if (!other.isEmpty()) {
+					others.add(Integer.parseInt(other));
+				}
+			}
+		} catch (NumberFormatException e) {
+			throw new RequestException(400, "wanted must be whole numbers");
+		}
+		tileRequests.received(page, number, others);
+		return () -> tileRequests.isWanted(page, number);
 	}
 
 	/** Requests of the map in the browser. */

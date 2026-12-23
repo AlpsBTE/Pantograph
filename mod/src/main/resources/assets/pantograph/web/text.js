@@ -55,7 +55,15 @@ function pictureOf(font, character, color) {
 		image(`glyph?${new URLSearchParams({font, character: character.codePointAt(0)})}`).then(createImageBitmap).then(bitmap => {
 			picture.bitmap = bitmap;
 			onLoaded();
-		}).catch(error => console.debug(`Character ${key}: ${error.message}`));
+		}).catch(error => {
+			console.debug(`Character ${key}: ${error.message}`);
+			setTimeout(() => {
+				if (pictures.get(key) === picture) {
+					pictures.delete(key);
+					onLoaded(); // asks again if it is still shown
+				}
+			}, RETRY_MILLIS);
+		});
 	}
 	const {bitmap, tinted} = picture;
 	if (!bitmap || color === '#ffffff') {

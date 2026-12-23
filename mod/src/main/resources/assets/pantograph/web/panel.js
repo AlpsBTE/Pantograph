@@ -416,8 +416,10 @@ export class CommandPanel {
 			return;
 		}
 		this.armed = null;
-		await this.act('map/library/delete', {kind, name: item.name, text: item.text});
-		if (this.editor) {
+		this.#show();
+		const answer = await this.act('map/library/delete', {kind, name: item.name, text: item.text});
+		// Not if it failed, or another item is being edited by now.
+		if (answer?.ok && this.editor?.item === item) {
 			this.#closeEditor();
 		}
 		this.#load();

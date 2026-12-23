@@ -9,6 +9,7 @@ import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.players.OtherPlayers;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.protocol.Message;
+import com.alpsbte.pantograph.server.Selections;
 import com.alpsbte.pantograph.server.ServerChannel;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -50,6 +51,7 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {
 			singleplayer.getConnection().waitForChunksRender();
 			context.waitFor(client -> ServerChannel.serverPlugin() != null, 100);
+			this.reload(context, port);
 			context.runOnClient(client -> {
 				Pantograph.selectLayer(Pantograph.layers().get(com.alpsbte.pantograph.tiles.MapLayers.OSM));
 				// Other tests change it.
@@ -82,6 +84,17 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		}
 	}
 
+	/** An open page notices that the config was reloaded. */
+	private void reload(ClientGameTestContext context, int port) {
+		JsonObject info = json(this.get(context, "/v1/map/info"));
+		expect(json(this.get(context, "/v1/map/state")).get("info").equals(info.get("revision")), "the info's revision", null);
+		context.runOnClient(client -> {
+			Pantograph.reloadConfig(client);
+			BrowserBridge.start(port); // it went back to the config's port
+		});
+		expect(!json(this.get(context, "/v1/map/state")).get("info").equals(info.get("revision")), "another revision after a reload", null);
+	}
+
 	private void page(ClientGameTestContext context) {
 		// Opened in a browser: without the bridge's header.
 		HttpResponse<String> page = this.send(context, HttpRequest.newBuilder(URI.create(this.origin + "/")).GET().build());
@@ -99,6 +112,7 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		JsonObject info = json(this.get(context, "/v1/map/info"));
 		expect(info.getAsJsonArray("layers").size() >= 6 && info.getAsJsonObject("texts").get("menu.pos1").getAsString().equals("Set pos1"),
 				"info: " + info, null);
+		expect(this.get(context, "/v1/map/tiles/osm/1/2/0?page=a&number=1&wanted=x").statusCode() == 400, "a broken list of tiles", null);
 		// Unknown layers, and tiles that don't exist.
 		expect(this.get(context, "/v1/map/tiles/nope/1/0/0").statusCode() == 404, "unknown layer", null);
 		expect(this.get(context, "/v1/map/tiles/osm/1/2/0").statusCode() == 404, "tile outside the map", null);
@@ -145,6 +159,13 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		expect(selection.get("movable").getAsBoolean() && selection.get("closed").getAsBoolean() && selection.getAsJsonArray("outline").size() >= 4,
 				"selection: " + selection, null);
 		JsonObject pos2 = selection.getAsJsonArray("markers").get(1).getAsJsonObject();
+
+		// Dropped on the block it is on: nothing is sent, as the server would put the point on the ground.
+		Object lastResult = context.computeOnClient(client -> Selections.lastResult());
+		HttpResponse<String> same = this.post(context, "/v1/map/selection/move", String.format(Locale.ROOT, "{\"index\":1,\"x\":%d,\"z\":%d,\"lat\":%s,\"lon\":%s}",
+				pos2.get("x").getAsInt(), pos2.get("z").getAsInt(), pos2.get("lat").getAsString(), pos2.get("lon").getAsString()));
+		context.waitTicks(5);
+		expect(json(same).get("ok").getAsBoolean() && context.computeOnClient(client -> Selections.lastResult()) == lastResult, "a move to the same block", same);
 
 		// Dragging shows the point elsewhere, without changing the selection.
 		String move = String.format(Locale.ROOT, "{\"index\":1,\"x\":%d,\"z\":%d,\"lat\":48.2076,\"lon\":16.375}",

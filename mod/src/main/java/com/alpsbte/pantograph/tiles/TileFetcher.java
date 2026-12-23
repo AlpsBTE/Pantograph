@@ -9,6 +9,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 /**
  * Tiles as served, for the map in the browser: from the disk cache the in-game map uses too, else from the tile
@@ -19,6 +21,8 @@ public final class TileFetcher implements AutoCloseable {
 
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
 	private static final long MAX_BACKOFF_MILLIS = 60_000;
+	/** How often a tile waiting for a connection is checked for still being wanted. */
+	private static final long WANTED_CHECK_MILLIS = 100;
 
 	/** A tile's bytes, or why there are none (then {@code data} is null). */
 	public record Result(byte[] data, TileDownloader.Failure failure) {}
@@ -42,13 +46,27 @@ public final class TileFetcher implements AutoCloseable {
 				.build();
 	}
 
-	public Result fetch(TileKey key) throws InterruptedException {
+	/**
+	 * @param wanted whether the tile is still needed: asked until its download starts, which then runs to its end
+	 * @return null if it isn't wanted anymore
+	 */
+	public Result fetch(TileKey key, BooleanSupplier wanted) throws InterruptedException {
+		if (!wanted.getAsBoolean()) {
+			return null;
+		}
 		Optional<TileDiskCache.Entry> cached = this.readCache(key);
 		if (cached.isPresent() && cached.get().isFresh(Instant.now())) {
 			return new Result(cached.get().data(), null);
 		}
-		this.connections.acquire();
+		while (!this.connections.tryAcquire(WANTED_CHECK_MILLIS, TimeUnit.MILLISECONDS)) {
+			if (!wanted.getAsBoolean()) {
+				return null;
+			}
+		}
 		try {
+			if (!wanted.getAsBoolean()) {
+				return null;
+			}
 			// Another request may have fetched it while this one waited.
 			cached = this.readCache(key);
 			if (cached.isPresent() && cached.get().isFresh(Instant.now())) {

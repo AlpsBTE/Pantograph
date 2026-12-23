@@ -12,6 +12,7 @@ import {drawText, layoutText, onTextLoaded, setFontRevision, textElements} from 
 
 const POLL_MILLIS = 100;
 const RECONNECT_MILLIS = 1000;
+const HEAD_RETRY_MILLIS = 2000;
 const FAILURE_MILLIS = 6000;
 const SCROLL_ZOOM_STEP = 0.5;
 const KEY_ZOOM_STEP = 1;
@@ -24,7 +25,8 @@ const SCALE_BAR_MAX = 160;
 const NOTICE_GAP = 16;
 const EDGE = '#101010';
 const EDGE_ALPHA = 0.69;
-const CTRL = navigator.platform.startsWith('Mac') ? 'Cmd' : 'Ctrl';
+const MAC = navigator.platform.startsWith('Mac');
+const CTRL = MAC ? 'Cmd' : 'Ctrl';
 
 const $ = id => document.getElementById(id);
 const canvas = $('map');
@@ -177,19 +179,25 @@ function drawPlayer(player) {
 	context.restore();
 }
 
-/** Players' heads by id: {skin, bitmap}. */
+/** Players' heads by id: {skin, bitmap, retry: whether to ask again}. */
 const heads = new Map();
 
 /** The player's head, asked for when it is new or has changed; until then the last one, or null. */
 function headOf({id, skin}) {
 	const head = heads.get(id);
-	if (head?.skin !== skin) {
-		const next = {skin, bitmap: head?.bitmap ?? null};
+	if (!head || head.skin !== skin || head.retry) {
+		const next = {skin, bitmap: head?.bitmap ?? null, retry: false};
 		heads.set(id, next);
 		image(`heads/${id}`).then(createImageBitmap).then(bitmap => {
 			next.bitmap = bitmap;
 			redraw();
-		}).catch(error => console.debug(`Head of ${id}: ${error.message}`));
+		}).catch(error => {
+			console.debug(`Head of ${id}: ${error.message}`);
+			setTimeout(() => {
+				next.retry = true;
+				redraw();
+			}, HEAD_RETRY_MILLIS);
+		});
 	}
 	return heads.get(id).bitmap;
 }
@@ -313,6 +321,9 @@ async function poll() {
 		const asked = performance.now();
 		const {lat, lon} = view.width ? view.fromScreen(view.width / 2, view.height / 2) : {};
 		state = await get(lat === undefined ? 'map/state' : `map/state?lat=${lat}&lon=${lon}`);
+		if (state.info !== info.revision) {
+			start(await get('map/info')); // the config was reloaded, or the language changed
+		}
 		setFontRevision(state.fonts);
 		problem = null;
 		movePlayer(state.player);
@@ -385,7 +396,7 @@ function setAvailable(button, name, availability, key) {
 	setTip(button, availability?.reason ? `${name}\n${availability.reason}` : name, key);
 }
 
-/** With the layers and texts, on the first connection and after each reconnection. */
+/** With the layers and texts: on the first connection, after each reconnection, and when they changed. */
 function start(newInfo) {
 	info = newInfo;
 	document.title = `${text('map.title')} - Pantograph`;
@@ -398,6 +409,8 @@ function start(newInfo) {
 	if (old) {
 		view.centerX = old.centerX;
 		view.centerY = old.centerY;
+		view.width = old.width;
+		view.height = old.height;
 	}
 	tiles.clear();
 	settings.revision = null;
@@ -470,7 +483,8 @@ function updateHover() {
 }
 
 canvas.addEventListener('pointerdown', event => {
-	if (event.button !== 0 || !view) {
+	// Ctrl+click on a Mac is a right-click: it opens the menu.
+	if (event.button !== 0 || !view || MAC && event.ctrlKey) {
 		return;
 	}
 	canvas.setPointerCapture(event.pointerId);

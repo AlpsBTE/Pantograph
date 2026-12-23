@@ -62,6 +62,9 @@ export class TileStore {
 	queue = [];
 	running = new Set();
 	layers = new Map();
+	/** Tells this page's requests from another's. */
+	page = crypto.randomUUID();
+	requests = 0;
 
 	/** @param onLoaded called when there is something new to draw */
 	constructor(onLoaded) {
@@ -179,10 +182,12 @@ export class TileStore {
 
 	async #load(slot) {
 		slot.abort = new AbortController();
+		slot.number = ++this.requests;
+		const wanted = [...this.running].filter(other => !other.abort.signal.aborted).map(other => other.number);
 		this.running.add(slot);
 		const {layer} = slot.tiles;
 		try {
-			const {status, blob} = await fetchTile(layer.id, slot.key, slot.abort.signal);
+			const {status, blob} = await fetchTile(layer.id, slot.key, {page: this.page, number: slot.number, wanted}, slot.abort.signal);
 			if (blob) {
 				await decode(slot, blob, layer);
 			} else {

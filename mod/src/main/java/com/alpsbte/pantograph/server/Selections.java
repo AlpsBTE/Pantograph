@@ -3,7 +3,10 @@ package com.alpsbte.pantograph.server;
 import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.selection.WorldEditSelection;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -28,6 +31,9 @@ public final class Selections {
 
 	private static Notice notice = null;
 	private static Message.PositionSelected lastResult = null;
+	/** Waiting for the server's answer about a corner (for the browser extension). */
+	private record Waiter(int corner, CompletableFuture<Notice> answer) {}
+	private static final List<Waiter> waiters = new ArrayList<>();
 
 	private Selections() {}
 
@@ -55,19 +61,30 @@ public final class Selections {
 	public static void clear() {
 		notice = null;
 		lastResult = null;
+		waiters.forEach(waiter -> waiter.answer().cancel(false));
+		waiters.clear();
 	}
 
 	/**
 	 * Asks the server to set a corner to the ground of the column at block x, z.
 	 *
 	 * @param corner {@link Message.SelectPosition#PRIMARY} or {@link Message.SelectPosition#SECONDARY}
+	 * @return the notice shown about it: that it is being set, or that it could not be sent
 	 */
-	public static void request(int corner, int x, int z) {
+	public static Notice request(int corner, int x, int z) {
 		if (ServerChannel.send(new Message.SelectPosition(corner, x, z))) {
 			show(Component.translatable("pantograph.selection.pending", corner), false, PENDING_MILLIS);
 		} else {
 			show(Component.translatable("pantograph.selection.failed", corner), true, ERROR_MILLIS);
 		}
+		return notice;
+	}
+
+	/** The notice for the server's next answer about a corner: where it was set, or why not. Cancelled on a new connection. */
+	public static CompletableFuture<Notice> nextResult(int corner) {
+		CompletableFuture<Notice> answer = new CompletableFuture<>();
+		waiters.add(new Waiter(corner, answer));
+		return answer;
 	}
 
 	/**
@@ -120,6 +137,14 @@ public final class Selections {
 		} else {
 			show(Component.translatable("pantograph.selection.error", corner, reason(result.status(), result.world())), true, ERROR_MILLIS);
 		}
+		Notice answer = notice;
+		waiters.removeIf(waiter -> {
+			boolean match = waiter.corner() == corner || waiter.answer().isDone();
+			if (match) {
+				waiter.answer().complete(answer);
+			}
+			return match;
+		});
 	}
 
 	static void onRemoved(Message.PointRemoved result) {

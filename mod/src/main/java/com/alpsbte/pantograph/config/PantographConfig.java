@@ -30,6 +30,7 @@ public final class PantographConfig {
 	public Grid grid = new Grid();
 	public Selection selection = new Selection();
 	public JourneyMap journeyMap = new JourneyMap();
+	public Browser browser = new Browser();
 	public Projection projection = new Projection();
 	/** Extra layers. A custom layer with a built-in id replaces the built-in one. */
 	public List<CustomLayer> customLayers = new ArrayList<>();
@@ -191,6 +192,16 @@ public final class PantographConfig {
 		public boolean onMinimap = false;
 	}
 
+	/** The local bridge the browser extension talks to (see docs/browser-bridge.md). */
+	public static final class Browser {
+		public static final int DEFAULT_PORT = 47480;
+
+		/** Listen for the browser extension on the loopback address. */
+		public boolean enabled = true;
+		/** Must match the port set in the extension's options. */
+		public int port = DEFAULT_PORT;
+	}
+
 	public static final class Players {
 		public static final int MIN_HEAD_SIZE = 8;
 		public static final int MAX_HEAD_SIZE = 24;
@@ -294,6 +305,9 @@ public final class PantographConfig {
 		if (this.journeyMap == null) this.journeyMap = new JourneyMap();
 		if (this.journeyMap.type == null) this.journeyMap.type = JourneyMap.MapType.DAY;
 		this.journeyMap.opacity = Math.clamp(this.journeyMap.opacity, JourneyMap.MIN_OPACITY, JourneyMap.MAX_OPACITY);
+
+		if (this.browser == null) this.browser = new Browser();
+		if (this.browser.port < 1024 || this.browser.port > 65535) this.browser.port = Browser.DEFAULT_PORT;
 
 		if (this.players == null) this.players = new Players();
 		this.players.headSize = Math.clamp(this.players.headSize, Players.MIN_HEAD_SIZE, Players.MAX_HEAD_SIZE);

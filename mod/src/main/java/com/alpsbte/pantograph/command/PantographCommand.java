@@ -3,6 +3,7 @@ package com.alpsbte.pantograph.command;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 
 import com.alpsbte.pantograph.Pantograph;
+import com.alpsbte.pantograph.browser.BrowserBridge;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.map.MapScreen;
@@ -80,6 +81,12 @@ public final class PantographCommand {
 				fmt(settings.xOffset()), Integer.toString(ProjectionContext.yOffset()), fmt(settings.zOffset()),
 				Component.translatable("pantograph.source." + ProjectionContext.source().name().toLowerCase(Locale.ROOT)),
 				server).withStyle(ChatFormatting.GRAY)));
+
+		BrowserBridge.State bridge = BrowserBridge.state();
+		Component bridgeLine = !bridge.enabled() ? Component.translatable("pantograph.command.browser.off")
+				: bridge.running() ? Component.translatable("pantograph.command.browser.running", Integer.toString(bridge.port()))
+				: Component.translatable("pantograph.command.browser.failed", Integer.toString(bridge.port()));
+		source.sendFeedback(prefix().append(bridgeLine.copy().withStyle(ChatFormatting.GRAY)));
 
 		TileTextures tiles = Pantograph.tilesIfLoaded();
 		if (tiles != null) {

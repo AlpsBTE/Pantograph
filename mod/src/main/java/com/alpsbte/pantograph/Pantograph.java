@@ -1,5 +1,7 @@
 package com.alpsbte.pantograph;
 
+import com.alpsbte.pantograph.browser.BrowserBridge;
+import com.alpsbte.pantograph.browser.StreetViewSync;
 import com.alpsbte.pantograph.command.PantographCommand;
 import com.alpsbte.pantograph.commands.CommandLibrary;
 import com.alpsbte.pantograph.commands.WorldEditCommands;
@@ -22,6 +24,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -75,6 +78,7 @@ public final class Pantograph implements ClientModInitializer {
 				config.minimap.enabled = !config.minimap.enabled;
 				saveConfig();
 			}
+			StreetViewSync.tick(client);
 		});
 
 		// Projection defaults per connection, and the server plugin's settings when it has one.
@@ -86,7 +90,12 @@ public final class Pantograph implements ClientModInitializer {
 			closeTiles();
 			JourneyMapOverlay.reset();
 		}));
+		// Street View sync eases the camera every frame.
+		LevelRenderEvents.END_MAIN.register(context -> StreetViewSync.frame(Minecraft.getInstance()));
+		// The browser extension's way in; started once the game runs, so requests find a render thread.
+		ClientLifecycleEvents.CLIENT_STARTED.register(client -> BrowserBridge.configure(config.browser));
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+			BrowserBridge.stop();
 			closeTiles();
 			JourneyMapOverlay.close();
 		});
@@ -175,6 +184,7 @@ public final class Pantograph implements ClientModInitializer {
 		layers = MapLayers.from(config);
 		library = CommandLibrary.load(libraryFile());
 		closeTiles();
+		BrowserBridge.configure(config.browser);
 		if (client.getConnection() != null) {
 			ProjectionContext.resolve(client, config);
 		}

@@ -92,16 +92,19 @@ final class WorldEditSelections {
 		BlockVector3 primary = primaryOf(selector);
 		switch (selector) {
 			case CuboidRegionSelector cuboid -> {
-				// Unset corners are (0, 0, 0) in the incomplete region; only defined selections have both.
+				// Unset corners are (0, 0, 0) or null in the incomplete region, depending on the WorldEdit version;
+				// only defined selections have both.
 				CuboidRegion region = cuboid.getIncompleteRegion();
-				if (cuboid.isDefined()) {
+				BlockVector3 pos1 = region.getPos1();
+				BlockVector3 pos2 = region.getPos2();
+				if (cuboid.isDefined() && pos1 != null && pos2 != null) {
 					// The region's corners: for //sel extend these are the box, not the first click.
-					points.add(point(true, region.getPos1()));
-					points.add(point(false, region.getPos2()));
+					points.add(point(true, pos1));
+					points.add(point(false, pos2));
 				} else if (primary != null) {
 					points.add(point(true, primary));
-				} else if (!region.getPos2().equals(BlockVector3.ZERO)) {
-					points.add(point(false, region.getPos2()));
+				} else if (pos2 != null && !pos2.equals(BlockVector3.ZERO)) {
+					points.add(point(false, pos2));
 				}
 				if (points.isEmpty()) {
 					return Message.Selection.NONE;
@@ -190,17 +193,15 @@ final class WorldEditSelections {
 	 * @return the point's new state as {@link Message.Status#OK}, or why not
 	 */
 	static Message.Status move(Player player, World world, int index, int fromX, int fromZ, int x, int y, int z) {
-		com.sk89q.worldedit.entity.Player actor = BukkitAdapter.adapt(player);
-		LocalSession session = WorldEdit.getInstance().getSessionManager().getIfPresent(actor);
-		com.sk89q.worldedit.world.World selectionWorld = session == null ? null : session.getSelectionWorld();
-		if (selectionWorld == null || !selectionWorld.getName().equals(world.getName())) {
+		Located located = locate(player, index, fromX, fromZ);
+		if (located == null || !located.world().getName().equals(world.getName())) {
 			return Message.Status.CHANGED;
 		}
-		RegionSelector selector = session.getRegionSelector(selectionWorld);
-		List<Message.SelectionPoint> points = describe(selectionWorld.getName(), selector).points();
-		if (index >= points.size() || points.get(index).x() != fromX || points.get(index).z() != fromZ) {
-			return Message.Status.CHANGED;
-		}
+		com.sk89q.worldedit.entity.Player actor = located.actor();
+		LocalSession session = located.session();
+		com.sk89q.worldedit.world.World selectionWorld = located.world();
+		RegionSelector selector = located.selector();
+		List<Message.SelectionPoint> points = located.points();
 		Message.SelectionPoint old = points.get(index);
 		BlockVector3 target = BlockVector3.at(x, y, z);
 		ActorSelectorLimits limits = ActorSelectorLimits.forActor(actor);
@@ -208,7 +209,7 @@ final class WorldEditSelections {
 		RegionSelector moved;
 		switch (selector) {
 			case CuboidRegionSelector cuboid -> {
-				if (!cuboid.isDefined()) {
+				if (points.size() < 2) {
 					// Only one corner so far: set it again.
 					boolean changed = old.primary() ? cuboid.selectPrimary(target, limits) : cuboid.selectSecondary(target, limits);
 					moved = cuboid;
@@ -216,9 +217,10 @@ final class WorldEditSelections {
 						return Message.Status.REFUSED;
 					}
 				} else {
-					CuboidRegion region = cuboid.getIncompleteRegion();
-					BlockVector3 pos1 = old.primary() ? target : region.getPos1();
-					BlockVector3 pos2 = old.primary() ? region.getPos2() : target;
+					// The other corner as describe() read it (null-safe), not the region's.
+					BlockVector3 otherAt = block(points.get(1 - index));
+					BlockVector3 pos1 = old.primary() ? target : otherAt;
+					BlockVector3 pos2 = old.primary() ? otherAt : target;
 					moved = cuboid instanceof ExtendingCuboidRegionSelector
 							? new ExtendingCuboidRegionSelector(selectionWorld, pos1, pos2)
 							: new CuboidRegionSelector(selectionWorld, pos1, pos2);
@@ -244,17 +246,9 @@ final class WorldEditSelections {
 						region.getMinimumY() + shift, region.getMaximumY() + shift);
 			}
 			case ConvexPolyhedralRegionSelector convex -> {
-				ConvexPolyhedralRegionSelector rebuilt = new ConvexPolyhedralRegionSelector(selectionWorld);
-				for (int i = 0; i < points.size(); i++) {
-					Message.SelectionPoint point = points.get(i);
-					BlockVector3 vertex = i == index ? target : BlockVector3.at(point.x(), point.y(), point.z());
-					if (i == 0) {
-						rebuilt.selectPrimary(vertex, limits);
-					} else {
-						rebuilt.selectSecondary(vertex, limits);
-					}
-				}
-				moved = rebuilt;
+				List<BlockVector3> vertices = new ArrayList<>(points.stream().map(WorldEditSelections::block).toList());
+				vertices.set(index, target);
+				moved = convex(selectionWorld, vertices, limits);
 			}
 			default -> {
 				return Message.Status.UNSUPPORTED;
@@ -277,6 +271,103 @@ final class WorldEditSelections {
 		return Message.Status.OK;
 	}
 
+	/**
+	 * Removes one point of the player's selection, keeping the selection's type and other points: a cuboid corner (the
+	 * other one stays), one corner of a polygon or vertex of a convex selection. Removing the only point (e.g. the centre
+	 * of a sphere, ellipsoid or cylinder) clears the selection, like {@code //sel}.
+	 *
+	 * @param index the point's index in {@link #current}'s points
+	 * @param x, z  where the client saw it; if it isn't there anymore: {@link Message.Status#CHANGED}
+	 */
+	static Message.Status remove(Player player, int index, int x, int z) {
+		Located located = locate(player, index, x, z);
+		if (located == null) {
+			return Message.Status.CHANGED;
+		}
+		com.sk89q.worldedit.world.World selectionWorld = located.world();
+		RegionSelector selector = located.selector();
+		List<Message.SelectionPoint> points = located.points();
+		ActorSelectorLimits limits = ActorSelectorLimits.forActor(located.actor());
+
+		RegionSelector rest;
+		switch (selector) {
+			case CuboidRegionSelector cuboid when points.size() == 2 -> {
+				// A fresh selector with only the other corner, in its role.
+				Message.SelectionPoint other = points.get(1 - index);
+				rest = cuboid instanceof ExtendingCuboidRegionSelector
+						? new ExtendingCuboidRegionSelector(selectionWorld) : new CuboidRegionSelector(selectionWorld);
+				BlockVector3 at = block(other);
+				if (other.primary()) {
+					rest.selectPrimary(at, limits);
+				} else {
+					rest.selectSecondary(at, limits);
+				}
+			}
+			case Polygonal2DRegionSelector polygon when points.size() > 1 -> {
+				Polygonal2DRegion region = polygon.getIncompleteRegion();
+				List<BlockVector2> corners = new ArrayList<>(region.getPoints());
+				corners.remove(index);
+				rest = new Polygonal2DRegionSelector(selectionWorld, corners, region.getMinimumY(), region.getMaximumY());
+			}
+			case ConvexPolyhedralRegionSelector convex when points.size() > 1 -> {
+				List<BlockVector3> vertices = new ArrayList<>(points.stream().map(WorldEditSelections::block).toList());
+				vertices.remove(index);
+				rest = convex(selectionWorld, vertices, limits);
+			}
+			// The only point of any of these.
+			case CuboidRegionSelector _, Polygonal2DRegionSelector _, ConvexPolyhedralRegionSelector _,
+					EllipsoidRegionSelector _, CylinderRegionSelector _ -> rest = null;
+			default -> {
+				// Other selectors (e.g. FastAsyncWorldEdit's own) are only shown as their bounding box.
+				return Message.Status.UNSUPPORTED;
+			}
+		}
+		LocalSession session = located.session();
+		if (rest == null) {
+			// Its only point: nothing is left, as after //sel.
+			selector.clear();
+		} else {
+			session.setRegionSelector(selectionWorld, rest);
+			rest.explainRegionAdjust(located.actor(), session);
+		}
+		session.dispatchCUISelection(located.actor());
+		return Message.Status.OK;
+	}
+
+	/** The player's selection with a point at {@code index} where the client saw it. */
+	private record Located(com.sk89q.worldedit.entity.Player actor, LocalSession session, com.sk89q.worldedit.world.World world,
+			RegionSelector selector, List<Message.SelectionPoint> points) {}
+
+	/** The player's selection, or null if it has no point {@code index} at column x, z (anymore). */
+	private static Located locate(Player player, int index, int x, int z) {
+		com.sk89q.worldedit.entity.Player actor = BukkitAdapter.adapt(player);
+		LocalSession session = WorldEdit.getInstance().getSessionManager().getIfPresent(actor);
+		com.sk89q.worldedit.world.World world = session == null ? null : session.getSelectionWorld();
+		if (world == null) {
+			return null;
+		}
+		RegionSelector selector = session.getRegionSelector(world);
+		List<Message.SelectionPoint> points = describe(world.getName(), selector).points();
+		if (index >= points.size() || points.get(index).x() != x || points.get(index).z() != z) {
+			return null;
+		}
+		return new Located(actor, session, world, selector, points);
+	}
+
+	/** A convex selection through the vertices, the first as pos1, as the wand would make it. */
+	private static ConvexPolyhedralRegionSelector convex(com.sk89q.worldedit.world.World world, List<BlockVector3> vertices,
+			ActorSelectorLimits limits) {
+		ConvexPolyhedralRegionSelector selector = new ConvexPolyhedralRegionSelector(world);
+		for (int i = 0; i < vertices.size(); i++) {
+			if (i == 0) {
+				selector.selectPrimary(vertices.get(i), limits);
+			} else {
+				selector.selectSecondary(vertices.get(i), limits);
+			}
+		}
+		return selector;
+	}
+
 	private static Message.Selection selection(String world, Message.Shape shape, int minY, int maxY,
 			List<Message.SelectionPoint> points, double centerX, double centerZ, double radiusX, double radiusZ) {
 		List<Message.SelectionPoint> limited = points.size() > PantographProtocol.MAX_SELECTION_POINTS
@@ -286,6 +377,10 @@ final class WorldEditSelections {
 
 	private static Message.SelectionPoint point(boolean primary, BlockVector3 position) {
 		return new Message.SelectionPoint(primary, position.x(), position.y(), position.z());
+	}
+
+	private static BlockVector3 block(Message.SelectionPoint point) {
+		return BlockVector3.at(point.x(), point.y(), point.z());
 	}
 
 	private static BlockVector3 primaryOf(RegionSelector selector) {

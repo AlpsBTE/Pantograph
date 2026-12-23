@@ -219,18 +219,12 @@ public final class PantographPlugin extends JavaPlugin {
 	 */
 	CompletableFuture<Message.PositionSelected> movePoint(Player player, Message.MovePoint request) {
 		Plugin terra = this.terraPlusMinus();
-		if (!this.selectionAvailable()) {
-			return completed(Message.PositionSelected.failed(2, Message.Status.UNSUPPORTED));
+		PointRequest checked = this.checkPointRequest(player, request.index());
+		int corner = checked.corner();
+		if (checked.failure() != null) {
+			return completed(Message.PositionSelected.failed(corner, checked.failure()));
 		}
-		Message.Selection selection = WorldEditSelections.current(player);
-		if (request.index() >= selection.points().size()) {
-			return completed(Message.PositionSelected.failed(2, Message.Status.CHANGED));
-		}
-		int corner = selection.points().get(request.index()).primary() ? Message.SelectPosition.PRIMARY : Message.SelectPosition.SECONDARY;
-		if (!WorldEditSelections.mayUse(player)) {
-			return completed(Message.PositionSelected.failed(corner, Message.Status.NO_PERMISSION));
-		}
-		World world = this.getServer().getWorld(selection.world());
+		World world = this.getServer().getWorld(checked.selection().world());
 		if (terra == null || world == null || !isTerraWorld(world)) {
 			return completed(Message.PositionSelected.failed(corner, Message.Status.NOT_TERRA_WORLD));
 		}
@@ -253,6 +247,41 @@ public final class PantographPlugin extends JavaPlugin {
 					? new Message.PositionSelected(corner, status, world.getName(), request.toX(), ground.y(), request.toZ())
 					: Message.PositionSelected.failed(corner, status);
 		});
+	}
+
+	/** Removes a point of the player's selection. Main thread. */
+	Message.PointRemoved removePoint(Player player, Message.RemovePoint request) {
+		PointRequest checked = this.checkPointRequest(player, request.index());
+		int corner = checked.corner();
+		if (checked.failure() != null) {
+			return Message.PointRemoved.failed(corner, checked.failure());
+		}
+		Message.SelectionPoint point = checked.selection().points().get(request.index());
+		Message.Status status = WorldEditSelections.remove(player, request.index(), request.x(), request.z());
+		return status == Message.Status.OK
+				? new Message.PointRemoved(corner, status, checked.selection().world(), point.x(), point.y(), point.z())
+				: Message.PointRemoved.failed(corner, status);
+	}
+
+	/**
+	 * A request about point {@code index} of the player's selection (MovePoint, RemovePoint), checked.
+	 *
+	 * @param corner  the point's corner, or 2 if there is no such point
+	 * @param failure why it can't be done, or null
+	 */
+	private record PointRequest(Message.Selection selection, int corner, Message.Status failure) {}
+
+	private PointRequest checkPointRequest(Player player, int index) {
+		if (!this.selectionAvailable()) {
+			return new PointRequest(Message.Selection.NONE, Message.SelectPosition.SECONDARY, Message.Status.UNSUPPORTED);
+		}
+		Message.Selection selection = WorldEditSelections.current(player);
+		if (index >= selection.points().size()) {
+			return new PointRequest(selection, Message.SelectPosition.SECONDARY, Message.Status.CHANGED);
+		}
+		int corner = selection.points().get(index).corner();
+		Message.Status failure = WorldEditSelections.mayUse(player) ? null : Message.Status.NO_PERMISSION;
+		return new PointRequest(selection, corner, failure);
 	}
 
 	private static CompletableFuture<Message.PositionSelected> completed(Message.PositionSelected result) {

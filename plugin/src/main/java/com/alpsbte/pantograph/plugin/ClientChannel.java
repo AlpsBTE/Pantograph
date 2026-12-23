@@ -66,6 +66,7 @@ final class ClientChannel implements PluginMessageListener, Listener {
 			case Message.Subscribe subscribe -> this.onSubscribe(player, subscribe);
 			case Message.SelectPosition select -> this.onSelectPosition(player, select);
 			case Message.MovePoint move -> this.onMovePoint(player, move);
+			case Message.RemovePoint remove -> this.onRemovePoint(player, remove);
 			default -> {
 				// Server-to-client messages, or types from a newer version.
 			}
@@ -135,8 +136,7 @@ final class ClientChannel implements PluginMessageListener, Listener {
 	}
 
 	private void onSelectPosition(Player player, Message.SelectPosition select) {
-		Integer version = this.sessions.get(player.getUniqueId());
-		if (version == null || version < PantographProtocol.VERSION_SELECTION) {
+		if (!this.speaks(player, PantographProtocol.VERSION_SELECTION)) {
 			return;
 		}
 		// One request per corner at a time: finding the ground can mean generating chunks.
@@ -161,8 +161,7 @@ final class ClientChannel implements PluginMessageListener, Listener {
 	}
 
 	private void onMovePoint(Player player, Message.MovePoint move) {
-		Integer version = this.sessions.get(player.getUniqueId());
-		if (version == null || version < PantographProtocol.VERSION_MOVE_POINT) {
+		if (!this.speaks(player, PantographProtocol.VERSION_MOVE_POINT)) {
 			return;
 		}
 		String key = player.getUniqueId() + "/move";
@@ -182,6 +181,27 @@ final class ClientChannel implements PluginMessageListener, Listener {
 				this.sendSelection(player, false);
 			}
 		});
+	}
+
+	private void onRemovePoint(Player player, Message.RemovePoint remove) {
+		if (!this.speaks(player, PantographProtocol.VERSION_REMOVE_POINT)) {
+			return;
+		}
+		Message.PointRemoved result;
+		try {
+			result = this.plugin.removePoint(player, remove);
+		} catch (RuntimeException e) {
+			this.plugin.getSLF4JLogger().warn("Could not remove point {} of {}'s selection", remove.index(), player.getName(), e);
+			result = Message.PointRemoved.failed(Message.SelectPosition.SECONDARY, Message.Status.FAILED);
+		}
+		this.send(player, result);
+		this.sendSelection(player, false);
+	}
+
+	/** Whether the player's mod completed the handshake with at least this protocol version. */
+	private boolean speaks(Player player, int version) {
+		Integer negotiated = this.sessions.get(player.getUniqueId());
+		return negotiated != null && negotiated >= version;
 	}
 
 	/** Players subscribed to player positions. */

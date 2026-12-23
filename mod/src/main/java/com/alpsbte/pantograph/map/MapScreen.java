@@ -558,7 +558,8 @@ public final class MapScreen extends Screen {
 			}
 			float side = PlayerHeads.draw(graphics, PlayerHeads.skinOf(player.id()), x, y, settings.headSize, guiScale);
 			if (settings.showNames) {
-				PlayerHeads.drawName(graphics, this.font, Component.literal(player.name()), x, y + side / 2);
+				Component name = settings.displayNames ? PlayerHeads.displayNameOf(player.id(), player.name()) : Component.literal(player.name());
+				PlayerHeads.drawName(graphics, this.font, name, x, y, side, settings.namePosition == PantographConfig.Players.NamePosition.ABOVE);
 			}
 			if (Math.abs(mouseX - x) <= side / 2 && Math.abs(mouseY - y) <= side / 2) {
 				hovered = player;

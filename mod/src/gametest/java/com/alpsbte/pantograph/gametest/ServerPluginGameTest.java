@@ -1,8 +1,10 @@
 package com.alpsbte.pantograph.gametest;
 
 import com.alpsbte.pantograph.Pantograph;
+import com.alpsbte.pantograph.config.PantographConfig;
 import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.map.MapScreen;
+import com.alpsbte.pantograph.map.PlayerHeads;
 import com.alpsbte.pantograph.players.OtherPlayers;
 import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.selection.WorldEditSelection;
@@ -402,6 +404,23 @@ public final class ServerPluginGameTest implements FabricClientGameTest {
 		expect(Math.abs(far.elevation() - (120 + 4032)) < 1, "MapBot's elevation should be 4152 m");
 		context.waitTicks(20);
 		context.takeScreenshot("pantograph-players-same-world");
+
+		// Names above the heads, with the prefix and colour of the player's team.
+		rcon(rcon, "terra", "team add maptest");
+		rcon(rcon, "terra", "team modify maptest prefix {text:\"[Builder] \",color:\"gold\"}");
+		rcon(rcon, "terra", "team join maptest MapBot");
+		context.runOnClient(client -> {
+			Pantograph.config().players.namePosition = PantographConfig.Players.NamePosition.ABOVE;
+			Pantograph.config().players.displayNames = true;
+		});
+		context.waitFor(client -> PlayerHeads.displayNameOf(far.id(), far.name()).getString().equals("[Builder] MapBot"), TIMEOUT);
+		context.waitTicks(5);
+		context.takeScreenshot("pantograph-players-display-names");
+		context.runOnClient(client -> {
+			Pantograph.config().players.namePosition = PantographConfig.Players.NamePosition.BELOW;
+			Pantograph.config().players.displayNames = false;
+		});
+		rcon(rcon, "terra", "team remove maptest");
 
 		rcon(rcon, "terra", String.format(java.util.Locale.ROOT, "execute in minecraft:overworld run tp MapBot %.1f 120 %.1f",
 				xz[0] - 150, xz[1] + 120));

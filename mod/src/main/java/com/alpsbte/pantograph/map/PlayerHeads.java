@@ -34,6 +34,14 @@ public final class PlayerHeads {
 		return info != null ? info.getSkin() : DefaultPlayerSkin.get(id);
 	}
 
+	/** The player's name as the player list (tab) shows it, with rank prefix and colours, else {@code name}. */
+	public static Component displayNameOf(UUID id, String name) {
+		Minecraft client = Minecraft.getInstance();
+		ClientPacketListener connection = client.getConnection();
+		PlayerInfo info = connection == null ? null : connection.getPlayerInfo(id);
+		return info != null ? client.gui.hud.getTabList().getNameForDisplay(info) : Component.literal(name);
+	}
+
 	/** Side length in screen pixels for a head of about {@code size} GUI pixels: a multiple of 8. */
 	public static int sidePixels(int size, int guiScale) {
 		return Math.max(1, Math.round(size * guiScale / 8f)) * 8;
@@ -66,11 +74,16 @@ public final class PlayerHeads {
 		return (float) side / guiScale;
 	}
 
-	/** The name below a head. */
-	public static void drawName(GuiGraphicsExtractor graphics, Font font, Component name, float centerX, float headBottom) {
+	/**
+	 * The name below or above a head.
+	 *
+	 * @param side the head's side length in GUI units, as returned by {@link #draw}
+	 */
+	public static void drawName(GuiGraphicsExtractor graphics, Font font, Component name, float centerX, float centerY, float side,
+			boolean above) {
 		int width = font.width(name);
 		int x = Math.round(centerX - width / 2f);
-		int y = Math.round(headBottom) + 2;
+		int y = above ? Math.round(centerY - side / 2) - 2 - font.lineHeight : Math.round(centerY + side / 2) + 2;
 		graphics.fill(x - 2, y - 1, x + width + 1, y + font.lineHeight, LABEL_BACKGROUND);
 		graphics.text(font, name, x, y, LABEL, false);
 	}

@@ -206,10 +206,19 @@ public final class PantographConfig {
 		public static final int MIN_HEAD_SIZE = 8;
 		public static final int MAX_HEAD_SIZE = 24;
 
+		public enum NamePosition {
+			BELOW,
+			ABOVE
+		}
+
 		/** Show the other players on the map (and ask the server for their positions). */
 		public boolean show = true;
-		/** Their names below their heads on the full map. */
+		/** Their names below (or above) their heads on the full map. */
 		public boolean showNames = true;
+		/** Where the names are, relative to the heads. */
+		public NamePosition namePosition = NamePosition.BELOW;
+		/** Names as in the player list (tab), with the server's rank prefix and colours, instead of the plain account name. */
+		public boolean displayNames = false;
 		/** Also on the minimap (smaller, without names). */
 		public boolean onMinimap = true;
 		/** Head size on the full map in GUI pixels; rounded to whole screen pixels per skin pixel. */
@@ -310,6 +319,7 @@ public final class PantographConfig {
 		if (this.browser.port < 1024 || this.browser.port > 65535) this.browser.port = Browser.DEFAULT_PORT;
 
 		if (this.players == null) this.players = new Players();
+		if (this.players.namePosition == null) this.players.namePosition = Players.NamePosition.BELOW;
 		this.players.headSize = Math.clamp(this.players.headSize, Players.MIN_HEAD_SIZE, Players.MAX_HEAD_SIZE);
 
 		if (this.minimap == null) this.minimap = new Minimap();

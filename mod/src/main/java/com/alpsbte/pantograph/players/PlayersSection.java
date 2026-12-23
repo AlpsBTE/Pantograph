@@ -6,6 +6,7 @@ import com.alpsbte.pantograph.map.sidebar.SettingRow;
 import com.alpsbte.pantograph.map.sidebar.SettingsSection;
 import com.alpsbte.pantograph.server.ServerChannel;
 import java.util.List;
+import java.util.Locale;
 import net.minecraft.network.chat.Component;
 
 /** The sidebar's "Players" section. Every change is saved right away. */
@@ -24,6 +25,11 @@ public final class PlayersSection {
 						}),
 				new SettingRow.Toggle(Component.translatable("pantograph.players.names"),
 						() -> settings().showNames, value -> change(() -> settings().showNames = value)),
+				new SettingRow.Choice<>(Component.translatable("pantograph.players.name_position"), PantographConfig.Players.NamePosition.values(),
+						position -> Component.translatable("pantograph.players.name_position." + position.name().toLowerCase(Locale.ROOT)),
+						() -> settings().namePosition, value -> change(() -> settings().namePosition = value)),
+				new SettingRow.Toggle(Component.translatable("pantograph.players.display_names"),
+						() -> settings().displayNames, value -> change(() -> settings().displayNames = value)),
 				new SettingRow.Toggle(Component.translatable("pantograph.players.minimap"),
 						() -> settings().onMinimap, value -> change(() -> settings().onMinimap = value)),
 				new SettingRow.Stepper(Component.translatable("pantograph.players.head_size"),

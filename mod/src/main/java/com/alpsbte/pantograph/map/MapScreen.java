@@ -22,12 +22,18 @@ import com.alpsbte.pantograph.config.PantographConfig;
 import com.alpsbte.pantograph.tiles.MapLayer;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.SpriteIconButton;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -47,8 +53,9 @@ public final class MapScreen extends Screen {
 
 	private static final double SCROLL_ZOOM_STEP = 0.5;
 	private static final double KEY_ZOOM_STEP = 1;
-	/** SDL scancode of keypad minus; InputConstants only names keypad plus ({@code KEY_ADD}, 87). */
-	private static final int KEY_KEYPAD_MINUS = 86;
+	/** SDL keycodes of the keypad's + and -. */
+	private static final int SDLK_KP_PLUS = 0x40000057;
+	private static final int SDLK_KP_MINUS = 0x40000056;
 
 	private static final int BACKGROUND = 0xFFDDD8D0;
 	private static final int PANEL = 0xA0000000;
@@ -86,6 +93,27 @@ public final class MapScreen extends Screen {
 	private Optional<PlayerLocator.Fix> fix = Optional.empty();
 	/** The open right-click menu, or null. */
 	private MapContextMenu contextMenu = null;
+	/** Why each toolbar button is disabled (null: it isn't), as last shown. */
+	private final Map<SpriteIconButton, Component> toolbarReasons = new IdentityHashMap<>();
+	/** The keyboard shortcut of each button that has one: pressing it presses the button; its tooltip names it. */
+	private final Map<SpriteIconButton, Shortcut> shortcuts = new IdentityHashMap<>();
+
+	/**
+	 * A button's keyboard shortcut. Keys are matched by their character in the keyboard layout (SDL's keycode), not their
+	 * position (the scancode): + and - sit on different keys in each layout, and Z is where Y is on a QWERTZ keyboard.
+	 * Not in charTyped: 26.3 only sends characters while a text field takes text input.
+	 *
+	 * @param label as the tooltip names it
+	 * @param keys  which key presses press the button; null if the screen handles its keys itself (Esc)
+	 */
+	private record Shortcut(Component label, Predicate<KeyEvent> keys) {}
+
+	/** + and = (the + key of a US keyboard without Shift), and the keypad's +. */
+	private static final Shortcut ZOOM_IN = new Shortcut(Component.literal("+"),
+			event -> event.keycode() == '+' || event.keycode() == '=' || event.keycode() == SDLK_KP_PLUS);
+	private static final Shortcut ZOOM_OUT = new Shortcut(Component.literal("-"),
+			event -> event.keycode() == '-' || event.keycode() == SDLK_KP_MINUS);
+	private static final Shortcut CLEAR = new Shortcut(Component.literal("C"), event -> event.keycode() == 'c' && modifiers(event, false, false));
 	private SpriteIconButton selectionTypeButton;
 	private SpriteIconButton selectionClearButton;
 	/** The selection marker under the mouse, found while drawing the map. */
@@ -98,19 +126,26 @@ public final class MapScreen extends Screen {
 
 	@Override
 	protected void init() {
-		// Close in the top right corner.
-		this.addRenderableWidget(this.iconButton("close", Component.translatable("pantograph.map.close"), this::onClose,
-				this.topRightX(1), PADDING));
+		// New buttons: their state is set afresh.
+		this.toolbarReasons.clear();
+		this.shortcuts.clear();
+		// Close in the top right corner. Esc closes any screen, the map key the map (see keyPressed).
+		Component closeKeys = Pantograph.openMapKey().isUnbound() ? Component.literal("Esc")
+				: Component.literal("Esc / ").append(Pantograph.openMapKey().getTranslatedKeyMessage());
+		this.withKey(this.addRenderableWidget(this.iconButton("close", Component.translatable("pantograph.map.close"), this::onClose,
+				this.topRightX(1), PADDING)), new Shortcut(closeKeys, null));
 		// Sidebar toggle next to it.
 		this.addRenderableWidget(this.iconButton("sidebar", Component.translatable("pantograph.map.sidebar"),
 				() -> sidebarOpen = !sidebarOpen, this.topRightX(2), PADDING));
 
 		// WorldEdit selection, top left: change its type, clear it. Both just run WorldEdit's //sel.
-		this.selectionClearButton = this.addRenderableWidget(this.iconButton("selection_clear",
-				Component.translatable("pantograph.map.selection_clear"), this::clearSelection, this.topLeftX(2), PADDING));
+		// Created in the order they are shown, which is also the keyboard focus order.
 		this.selectionTypeButton = this.addRenderableWidget(this.iconButton("selection_type",
 				Component.translatable("pantograph.map.selection_type"), this::openSelectionTypeMenu, this.topLeftX(1), PADDING));
-		this.updateSelectionButtons();
+		this.selectionClearButton = this.addRenderableWidget(this.iconButton("selection_clear",
+				Component.translatable("pantograph.map.selection_clear"), this::clearSelection, this.topLeftX(2), PADDING));
+		this.withKey(this.selectionClearButton, CLEAR);
+		this.updateToolbar();
 
 		this.sidebar = new Sidebar(this.font, List.of(
 				new LayerSection(Pantograph.layers().all(), Pantograph::layer, Pantograph::selectLayer),
@@ -122,10 +157,10 @@ public final class MapScreen extends Screen {
 		// Map controls in a column on the left, vertically centered.
 		int x = PADDING;
 		int top = (this.height - (3 * BUTTON_SIZE + 2 * BUTTON_GAP)) / 2;
-		this.addRenderableWidget(this.iconButton("zoom_in", Component.translatable("pantograph.map.zoom_in"),
-				() -> this.zoomCentered(KEY_ZOOM_STEP), x, top));
-		this.addRenderableWidget(this.iconButton("zoom_out", Component.translatable("pantograph.map.zoom_out"),
-				() -> this.zoomCentered(-KEY_ZOOM_STEP), x, top + BUTTON_SIZE + BUTTON_GAP));
+		this.withKey(this.addRenderableWidget(this.iconButton("zoom_in", Component.translatable("pantograph.map.zoom_in"),
+				() -> this.zoomCentered(KEY_ZOOM_STEP), x, top)), ZOOM_IN);
+		this.withKey(this.addRenderableWidget(this.iconButton("zoom_out", Component.translatable("pantograph.map.zoom_out"),
+				() -> this.zoomCentered(-KEY_ZOOM_STEP), x, top + BUTTON_SIZE + BUTTON_GAP)), ZOOM_OUT);
 		this.addRenderableWidget(this.iconButton("center", Component.translatable("pantograph.map.center"),
 				() -> this.follow = true, x, top + 2 * (BUTTON_SIZE + BUTTON_GAP)));
 	}
@@ -135,6 +170,11 @@ public final class MapScreen extends Screen {
 		return PADDING + (n - 1) * (BUTTON_SIZE + BUTTON_GAP);
 	}
 
+	/** Whether exactly these modifiers are held, and not Alt (Ctrl is Cmd on macOS). */
+	private static boolean modifiers(KeyEvent event, boolean ctrl, boolean shift) {
+		return event.hasControlDownWithQuirk() == ctrl && event.hasShiftDown() == shift && !event.hasAltDown();
+	}
+
 	/** Left edge of the n-th button from the right in the top row (1 = the close button). */
 	private int topRightX(int n) {
 		return this.width - PADDING - n * BUTTON_SIZE - (n - 1) * BUTTON_GAP;
@@ -142,20 +182,25 @@ public final class MapScreen extends Screen {
 
 	@Override
 	public void tick() {
-		this.updateSelectionButtons();
+		this.updateToolbar();
 	}
 
-	/** The selection buttons work while WorldEdit's //sel is available; otherwise they say why not. */
-	private void updateSelectionButtons() {
-		Component reason = this.selCommandUnavailableReason();
-		for (SpriteIconButton button : new SpriteIconButton[] {this.selectionTypeButton, this.selectionClearButton}) {
-			if (button == null) {
-				continue;
-			}
-			button.active = reason == null;
-			button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
-					reason == null ? button.getMessage() : button.getMessage().copy().append("\n").append(reason)));
+	/** The toolbar's WorldEdit buttons work while the server offers the player their command; otherwise they say why not. */
+	private void updateToolbar() {
+		Component sel = this.selCommandUnavailableReason();
+		this.updateButton(this.selectionTypeButton, sel);
+		this.updateButton(this.selectionClearButton, sel);
+	}
+
+	/** Enables the button or says why not, in its tooltip; only when that changed, as it is checked every tick. */
+	private void updateButton(SpriteIconButton button, Component reason) {
+		if (button == null || (this.toolbarReasons.containsKey(button) && Objects.equals(this.toolbarReasons.get(button), reason))) {
+			return;
 		}
+		this.toolbarReasons.put(button, reason);
+		button.active = reason == null;
+		Component tooltip = this.nameWithKey(button);
+		button.setTooltip(Tooltip.create(reason == null ? tooltip : tooltip.copy().append("\n").append(reason)));
 	}
 
 	/** Why WorldEdit's {@code //sel} can't be used, or null if it can. The server only sends commands the player may use. */
@@ -196,6 +241,19 @@ public final class MapScreen extends Screen {
 		// Under the button.
 		this.contextMenu = new MapContextMenu(this.font, Component.translatable("pantograph.map.selection_type"), entries,
 				this.topLeftX(1), PADDING + BUTTON_SIZE + BUTTON_GAP, this.width, this.height);
+	}
+
+	/** Adds the button's keyboard shortcut to its tooltip, in grey brackets after its name. */
+	private void withKey(SpriteIconButton button, Shortcut shortcut) {
+		this.shortcuts.put(button, shortcut);
+		button.setTooltip(Tooltip.create(this.nameWithKey(button)));
+	}
+
+	/** The button's name, then its keyboard shortcut if it has one, as "Name (key)" with the key part in grey. */
+	private Component nameWithKey(SpriteIconButton button) {
+		Shortcut shortcut = this.shortcuts.get(button);
+		return shortcut == null ? button.getMessage() : button.getMessage().copy().append(
+				Component.literal(" (").append(shortcut.label()).append(")").withStyle(ChatFormatting.GRAY));
 	}
 
 	/** A square button showing {@code textures/gui/sprites/icon/<icon>.png}, with its name as tooltip. */
@@ -361,9 +419,9 @@ public final class MapScreen extends Screen {
 		List<Component> lines = new ArrayList<>();
 		lines.add(Component.literal(player.name()));
 		lines.add(Component.translatable("pantograph.players.elevation", String.format(Locale.ROOT, "%.0f", player.elevation()))
-				.withStyle(net.minecraft.ChatFormatting.GRAY));
+				.withStyle(ChatFormatting.GRAY));
 		if (OtherPlayers.inOtherWorld(player)) {
-			lines.add(Component.translatable("pantograph.players.world", player.world()).withStyle(net.minecraft.ChatFormatting.GRAY));
+			lines.add(Component.translatable("pantograph.players.world", player.world()).withStyle(ChatFormatting.GRAY));
 		}
 		return lines;
 	}
@@ -486,25 +544,18 @@ public final class MapScreen extends Screen {
 			this.onClose();
 			return true;
 		}
-		switch (event.key()) {
-			case InputConstants.KEY_C -> {
-				this.follow = true;
+		// A button's shortcut does what a click would, only while the button can be used.
+		for (Map.Entry<SpriteIconButton, Shortcut> entry : this.shortcuts.entrySet()) {
+			Predicate<KeyEvent> keys = entry.getValue().keys();
+			if (keys != null && keys.test(event)) {
+				if (entry.getKey().active) {
+					this.contextMenu = null;
+					entry.getKey().onPress(event);
+				}
 				return true;
-			}
-			case InputConstants.KEY_EQUALS, InputConstants.KEY_ADD -> {
-				this.contextMenu = null;
-				this.zoomCentered(KEY_ZOOM_STEP);
-				return true;
-			}
-			case InputConstants.KEY_MINUS, KEY_KEYPAD_MINUS -> {
-				this.contextMenu = null;
-				this.zoomCentered(-KEY_ZOOM_STEP);
-				return true;
-			}
-			default -> {
-				return super.keyPressed(event);
 			}
 		}
+		return super.keyPressed(event);
 	}
 
 	@Override
@@ -522,7 +573,10 @@ public final class MapScreen extends Screen {
 			// A click elsewhere closes the menu and then does what it would have done anyway.
 			this.contextMenu = null;
 		}
-		if (super.mouseClicked(event, doubleClick)) {
+		boolean onButton = super.mouseClicked(event, doubleClick);
+		// Clicking focuses a button, which would keep it outlined: only the keyboard (Tab) should leave a focus behind.
+		this.setFocused(null);
+		if (onButton) {
 			return true;
 		}
 		if (sidebarOpen && this.sidebar.mouseClicked(event.x(), event.y(), event.button())) {

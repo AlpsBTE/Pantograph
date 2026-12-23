@@ -34,6 +34,7 @@ public final class ServerPluginGameTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		TestKeys.freeMapKey(context);
 		String address = System.getenv("PANTOGRAPH_GAMETEST_SERVER");
 		if (address == null || address.isBlank()) {
 			Pantograph.LOGGER.info("Server game test skipped: PANTOGRAPH_GAMETEST_SERVER is not set");
@@ -209,7 +210,7 @@ public final class ServerPluginGameTest implements FabricClientGameTest {
 		context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_N));
 		context.waitForScreen(MapScreen.class);
 		for (int i = 0; i < 3; i++) {
-			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_EQUALS));
+			context.getInput().pressKey(TestKeys.KEYPAD_PLUS);
 		}
 
 		// Cuboid: pos1 and pos2. WorldEdit keeps sessions across reconnects, so start from the cuboid type.
@@ -395,7 +396,7 @@ public final class ServerPluginGameTest implements FabricClientGameTest {
 		context.waitFor(client -> client.getConnection().getPlayerInfo("MapBot") != null, TIMEOUT);
 		// Zoom in to street level: 300 blocks are then a few hundred pixels.
 		for (int i = 0; i < 8; i++) {
-			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_EQUALS));
+			context.getInput().pressKey(TestKeys.KEYPAD_PLUS);
 		}
 		double[] xz = context.computeOnClient(client -> new double[] {client.player.getX(), client.player.getZ()});
 

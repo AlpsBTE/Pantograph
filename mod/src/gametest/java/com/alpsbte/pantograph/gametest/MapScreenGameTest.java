@@ -27,6 +27,7 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
+		TestKeys.freeMapKey(context);
 		try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {
 			singleplayer.getConnection().waitForChunksRender();
 
@@ -88,7 +89,7 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.waitTicks(40);
 			context.takeScreenshot("pantograph-vienna-zoomed-out");
 
-			// Drag the map away from the player, then C centers it again.
+			// Drag the map away from the player, then the center button centers it again.
 			context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
 			context.waitTick();
 			context.getInput().moveCursor(-250, -150);
@@ -96,7 +97,7 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
 			context.waitTicks(40);
 			context.takeScreenshot("pantograph-dragged");
-			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_C));
+			context.clickScreenButton("pantograph.map.center");
 			context.waitTicks(40);
 			context.takeScreenshot("pantograph-recentered");
 
@@ -301,7 +302,7 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 		});
 		context.getInput().setCursorPos(300, 300);
 		for (int i = 0; i < 4; i++) {
-			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_MINUS));
+			context.getInput().pressKey(TestKeys.KEYPAD_MINUS);
 		}
 		context.waitTicks(20);
 	}
@@ -336,7 +337,7 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 
 	private static void pressPlus(ClientGameTestContext context, int times) {
 		for (int i = 0; i < times; i++) {
-			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_EQUALS));
+			context.getInput().pressKey(TestKeys.KEYPAD_PLUS);
 		}
 	}
 

@@ -41,6 +41,11 @@ public final class Selections {
 		show(text, false, RESULT_MILLIS);
 	}
 
+	/** Shows a message on the map (or in the action bar), e.g. the server's answer to a command run from the map. */
+	public static void message(Component text, boolean error) {
+		show(text, error, error ? ERROR_MILLIS : RESULT_MILLIS);
+	}
+
 	/** The server's last answer on this connection, or null. */
 	public static Message.PositionSelected lastResult() {
 		return lastResult;

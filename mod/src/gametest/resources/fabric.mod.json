@@ -8,10 +8,12 @@
 		"fabric-client-gametest": [
 			"com.alpsbte.pantograph.gametest.MapScreenGameTest",
 			"com.alpsbte.pantograph.gametest.ServerPluginGameTest",
+			"com.alpsbte.pantograph.gametest.CommandsGameTest",
 			"com.alpsbte.pantograph.gametest.JourneyMapGameTest"
 		],
 		"main": [
-			"com.alpsbte.pantograph.gametest.FakeTpll"
+			"com.alpsbte.pantograph.gametest.FakeTpll",
+			"com.alpsbte.pantograph.gametest.FakeWorldEdit"
 		]
 	},
 	"depends": {

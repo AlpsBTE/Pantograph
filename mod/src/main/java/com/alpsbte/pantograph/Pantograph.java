@@ -1,6 +1,8 @@
 package com.alpsbte.pantograph;
 
 import com.alpsbte.pantograph.command.PantographCommand;
+import com.alpsbte.pantograph.commands.CommandLibrary;
+import com.alpsbte.pantograph.commands.WorldEditCommands;
 import com.alpsbte.pantograph.config.PantographConfig;
 import com.alpsbte.pantograph.journeymap.JourneyMapOverlay;
 import com.alpsbte.pantograph.location.ProjectionContext;
@@ -43,6 +45,7 @@ public final class Pantograph implements ClientModInitializer {
 	private static KeyMapping openMapKey;
 	private static KeyMapping toggleMinimapKey;
 	private static PantographConfig config;
+	private static CommandLibrary library;
 	private static MapLayers layers;
 	/**
 	 * Tile textures per layer id, created when a layer is first drawn. Only the selected layer and its
@@ -54,6 +57,7 @@ public final class Pantograph implements ClientModInitializer {
 	public void onInitializeClient() {
 		config = PantographConfig.load(configFile());
 		layers = MapLayers.from(config);
+		library = CommandLibrary.load(libraryFile());
 
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 		openMapKey = KeyMappingHelper.registerKeyMapping(
@@ -75,6 +79,8 @@ public final class Pantograph implements ClientModInitializer {
 
 		// Projection defaults per connection, and the server plugin's settings when it has one.
 		ServerChannel.register();
+		// WorldEdit's answers to commands run from the map.
+		WorldEditCommands.register();
 		ClientPlayConnectionEvents.DISCONNECT.register((listener, client) -> client.execute(() -> {
 			ProjectionContext.reset();
 			closeTiles();
@@ -107,6 +113,15 @@ public final class Pantograph implements ClientModInitializer {
 
 	public static void saveConfig() {
 		config.save(configFile());
+	}
+
+	/** The saved WorldEdit patterns and commands. */
+	public static CommandLibrary library() {
+		return library;
+	}
+
+	public static void saveLibrary() {
+		library.save(libraryFile());
 	}
 
 	public static MapLayers layers() {
@@ -158,6 +173,7 @@ public final class Pantograph implements ClientModInitializer {
 	public static void reloadConfig(Minecraft client) {
 		config = PantographConfig.load(configFile());
 		layers = MapLayers.from(config);
+		library = CommandLibrary.load(libraryFile());
 		closeTiles();
 		if (client.getConnection() != null) {
 			ProjectionContext.resolve(client, config);
@@ -176,6 +192,10 @@ public final class Pantograph implements ClientModInitializer {
 
 	private static Path configFile() {
 		return FabricLoader.getInstance().getConfigDir().resolve(MOD_ID + ".json");
+	}
+
+	private static Path libraryFile() {
+		return FabricLoader.getInstance().getConfigDir().resolve(MOD_ID + "-worldedit.json");
 	}
 
 	private static String versionOf(String modId) {

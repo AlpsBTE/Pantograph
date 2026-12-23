@@ -1,6 +1,11 @@
 package com.alpsbte.pantograph.map;
 
 import com.alpsbte.pantograph.Pantograph;
+import com.alpsbte.pantograph.commands.Blocks;
+import com.alpsbte.pantograph.commands.CommandLibrary;
+import com.alpsbte.pantograph.commands.CommandPanel;
+import com.alpsbte.pantograph.commands.CommandText;
+import com.alpsbte.pantograph.commands.WorldEditCommands;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.projection.GeoPos;
@@ -34,9 +39,12 @@ import java.util.Optional;
 import java.util.function.Predicate;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.SpriteIconButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.InputQuirks;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -67,6 +75,8 @@ public final class MapScreen extends Screen {
 	private static final int BUTTON_SIZE = 20;
 	private static final int BUTTON_GAP = 2;
 	private static final int ICON_SIZE = 11;
+	/** Between the groups of the WorldEdit toolbar (WorldEdit panel, selection, undo/redo). */
+	private static final int GROUP_GAP = 6;
 	/** Longest the scale bar gets, in GUI pixels (its label comes on top). */
 	private static final int SCALE_BAR_MAX = 80;
 
@@ -114,13 +124,21 @@ public final class MapScreen extends Screen {
 			event -> event.keycode() == '+' || event.keycode() == '=' || event.keycode() == SDLK_KP_PLUS);
 	private static final Shortcut ZOOM_OUT = new Shortcut(Component.literal("-"),
 			event -> event.keycode() == '-' || event.keycode() == SDLK_KP_MINUS);
-	/** Backspace takes back a point like it takes back a character. */
+	/** Backspace takes back a point like it takes back a character; not while typing in the command panel (it gets keys first). */
 	private static final Shortcut REMOVE_POINT = new Shortcut(Component.literal("Backspace"),
 			event -> event.key() == InputConstants.KEY_BACKSPACE && modifiers(event, false, false));
 	private static final Shortcut CLEAR = new Shortcut(Component.literal("C"), event -> event.keycode() == 'c' && modifiers(event, false, false));
+	private static final String CTRL = InputQuirks.REPLACE_CTRL_KEY_WITH_CMD_KEY ? "Cmd" : "Ctrl";
+	private static final Shortcut UNDO_KEY = new Shortcut(Component.literal(CTRL + "+Z"),
+			event -> event.keycode() == 'z' && modifiers(event, true, false));
+	private static final Shortcut REDO_KEY = new Shortcut(Component.literal(CTRL + "+Shift+Z"),
+			event -> event.keycode() == 'z' && modifiers(event, true, true));
 	private SpriteIconButton selectionTypeButton;
 	private SpriteIconButton selectionRemovePointButton;
 	private SpriteIconButton selectionClearButton;
+	private SpriteIconButton undoButton;
+	private SpriteIconButton redoButton;
+	private CommandPanel commandPanel;
 	/** The selection marker under the mouse, found while drawing the map. */
 	private WorldEditSelection.Marker hoveredMarker = null;
 
@@ -143,16 +161,30 @@ public final class MapScreen extends Screen {
 		this.addRenderableWidget(this.iconButton("sidebar", Component.translatable("pantograph.map.sidebar"),
 				() -> sidebarOpen = !sidebarOpen, this.topRightX(2), PADDING));
 
-		// WorldEdit selection, top left: change its type and clear it, both with WorldEdit's //sel, or take back its last point.
-		// Created in the order they are shown, which is also the keyboard focus order.
+		// The WorldEdit toolbar, top left: the panel with WorldEdit's commands first, in the accent colour as the main
+		// button; then the selection (change its type and clear it, both with WorldEdit's //sel, or take back its last
+		// point); then undo/redo.
+		// Created in the order they are shown, which is also the keyboard focus order; placed by layoutToolbar.
+		this.commandPanel = new CommandPanel(this.font);
+		AccentIconButton commandsButton = this.addRenderableWidget(new AccentIconButton(
+				Component.translatable("pantograph.commands.panel"), icon("commands"), ICON_SIZE, BUTTON_SIZE, this.commandPanel::toggle));
 		this.selectionTypeButton = this.addRenderableWidget(this.iconButton("selection_type",
-				Component.translatable("pantograph.map.selection_type"), this::openSelectionTypeMenu, this.topLeftX(1), PADDING));
+				Component.translatable("pantograph.map.selection_type"), this::openSelectionTypeMenu, 0, 0));
 		this.selectionClearButton = this.addRenderableWidget(this.iconButton("selection_clear",
-				Component.translatable("pantograph.map.selection_clear"), this::clearSelection, this.topLeftX(2), PADDING));
+				Component.translatable("pantograph.map.selection_clear"), this::clearSelection, 0, 0));
 		this.withKey(this.selectionClearButton, CLEAR);
 		this.selectionRemovePointButton = this.addRenderableWidget(this.iconButton("selection_remove_point",
-				Component.translatable("pantograph.map.selection_remove_point"), this::removeLastPoint, this.topLeftX(3), PADDING));
+				Component.translatable("pantograph.map.selection_remove_point"), this::removeLastPoint, 0, 0));
 		this.withKey(this.selectionRemovePointButton, REMOVE_POINT);
+		this.undoButton = this.addRenderableWidget(this.iconButton("undo", Component.translatable("pantograph.commands.undo"),
+				() -> WorldEditCommands.run("//undo"), 0, 0));
+		this.redoButton = this.addRenderableWidget(this.iconButton("redo", Component.translatable("pantograph.commands.redo"),
+				() -> WorldEditCommands.run("//redo"), 0, 0));
+		layoutToolbar(List.of(List.of(commandsButton),
+				List.of(this.selectionTypeButton, this.selectionClearButton, this.selectionRemovePointButton),
+				List.of(this.undoButton, this.redoButton)));
+		this.withKey(this.undoButton, UNDO_KEY);
+		this.withKey(this.redoButton, REDO_KEY);
 		this.updateToolbar();
 
 		List<SidebarSection> sections = new ArrayList<>();
@@ -178,14 +210,25 @@ public final class MapScreen extends Screen {
 				() -> this.follow = true, x, top + 2 * (BUTTON_SIZE + BUTTON_GAP)));
 	}
 
-	/** Left edge of the n-th button from the left in the top row. */
-	private int topLeftX(int n) {
-		return PADDING + (n - 1) * (BUTTON_SIZE + BUTTON_GAP);
+	/** Places the WorldEdit toolbar's buttons in the top left, left to right: groups {@link #GROUP_GAP} apart. */
+	private static void layoutToolbar(List<List<? extends AbstractWidget>> groups) {
+		int x = PADDING;
+		for (List<? extends AbstractWidget> group : groups) {
+			for (AbstractWidget button : group) {
+				button.setPosition(x, PADDING);
+				x += BUTTON_SIZE + BUTTON_GAP;
+			}
+			x += GROUP_GAP - BUTTON_GAP;
+		}
 	}
 
 	/** Whether exactly these modifiers are held, and not Alt (Ctrl is Cmd on macOS). */
 	private static boolean modifiers(KeyEvent event, boolean ctrl, boolean shift) {
 		return event.hasControlDownWithQuirk() == ctrl && event.hasShiftDown() == shift && !event.hasAltDown();
+	}
+
+	private static Identifier icon(String name) {
+		return Identifier.fromNamespaceAndPath(Pantograph.MOD_ID, "icon/" + name);
 	}
 
 	/** Left edge of the n-th button from the right in the top row (1 = the close button). */
@@ -204,6 +247,8 @@ public final class MapScreen extends Screen {
 		this.updateButton(this.selectionTypeButton, sel);
 		this.updateButton(this.selectionRemovePointButton, this.removePointUnavailableReason());
 		this.updateButton(this.selectionClearButton, sel);
+		this.updateButton(this.undoButton, WorldEditCommands.unavailableReason("//undo"));
+		this.updateButton(this.redoButton, WorldEditCommands.unavailableReason("//redo"));
 	}
 
 	/** Enables the button or says why not, in its tooltip; only when that changed, as it is checked every tick. */
@@ -300,7 +345,7 @@ public final class MapScreen extends Screen {
 	private SpriteIconButton iconButton(String icon, Component name, Runnable action, int x, int y) {
 		SpriteIconButton button = SpriteIconButton.builder(name, b -> action.run(), true)
 				.size(BUTTON_SIZE, BUTTON_SIZE)
-				.sprite(Identifier.fromNamespaceAndPath(Pantograph.MOD_ID, "icon/" + icon), ICON_SIZE, ICON_SIZE)
+				.sprite(icon(icon), ICON_SIZE, ICON_SIZE)
 				.withTootip()
 				.build();
 		button.setPosition(x, y);
@@ -328,6 +373,10 @@ public final class MapScreen extends Screen {
 	/** The spot the open right-click menu is for, or null. For the game test. */
 	public GeoPos contextMenuTarget() {
 		return this.contextMenu == null ? null : this.contextMenu.target();
+	}
+
+	public CommandPanel commandPanel() {
+		return this.commandPanel;
 	}
 
 	/** Where a real-world position is on this screen, in GUI units: {x, y}. */
@@ -375,7 +424,7 @@ public final class MapScreen extends Screen {
 		this.hoveredMarker = null;
 		if (Pantograph.config().selection.show) {
 			int guiScale = this.minecraft.getWindow().getGuiScale();
-			boolean hoverable = this.contextMenu == null && !(sidebarOpen && this.sidebar.contains(mouseX, mouseY));
+			boolean hoverable = this.contextMenu == null && !this.overPanel(mouseX, mouseY);
 			this.hoveredMarker = SelectionOverlay.draw(graphics, this.view, new Matrix3x2f().scale((float) (1 / ratio)),
 					guiScale, new float[] {0, 0, this.width, this.height}, Pantograph.config().selection, true,
 					Math.max(2, guiScale), hoverable ? mouseX : Double.NaN, hoverable ? mouseY : Double.NaN);
@@ -416,15 +465,22 @@ public final class MapScreen extends Screen {
 		}
 		// While the context menu is open, widgets underneath shouldn't look hovered.
 		boolean menuOpen = this.contextMenu != null;
-		super.extractRenderState(graphics, menuOpen ? -1 : mouseX, menuOpen ? -1 : mouseY, partialTick);
+		int uiMouseX = menuOpen ? -1 : mouseX;
+		int uiMouseY = menuOpen ? -1 : mouseY;
+		super.extractRenderState(graphics, uiMouseX, uiMouseY, partialTick);
 
-		// New strata: the sidebar and the menu, text included, go over everything before them.
+		// New strata: the command bar, the sidebar, the panel and the menu, text included, go over everything before them.
+		this.layoutCommandPanel();
 		if (sidebarOpen) {
 			int top = PADDING + BUTTON_SIZE + 2 * BUTTON_GAP;
 			int bottom = this.height - PADDING - this.attributionHeight() - 2 * BUTTON_GAP;
 			this.sidebar.setBounds(this.width - PADDING - Sidebar.WIDTH, top, Sidebar.WIDTH, bottom - top);
 			graphics.nextStratum();
-			this.sidebar.extract(graphics, menuOpen ? -1 : mouseX, menuOpen ? -1 : mouseY);
+			this.sidebar.extract(graphics, uiMouseX, uiMouseY);
+		}
+		if (CommandPanel.isOpen()) {
+			graphics.nextStratum();
+			this.commandPanel.extract(graphics, uiMouseX, uiMouseY, partialTick);
 		}
 		Selections.Notice notice = Selections.notice();
 		if (notice != null) {
@@ -434,11 +490,50 @@ public final class MapScreen extends Screen {
 		if (menuOpen) {
 			graphics.nextStratum();
 			this.contextMenu.extract(graphics, mouseX, mouseY);
-		} else if (hoveredPlayer != null && !(sidebarOpen && this.sidebar.contains(mouseX, mouseY))) {
+		} else if (this.overPanel(mouseX, mouseY)) {
+			// Their own tooltips.
+		} else if (hoveredPlayer != null) {
 			graphics.setTooltipForNextFrame(this.font, playerTooltip(hoveredPlayer), java.util.Optional.empty(), mouseX, mouseY);
 		} else if (this.hoveredMarker != null) {
 			graphics.setTooltipForNextFrame(this.font, SelectionOverlay.tooltip(this.hoveredMarker), java.util.Optional.empty(), mouseX, mouseY);
 		}
+	}
+
+	/**
+	 * The WorldEdit panel drops down under the toolbar: clear of the zoom buttons on the left, the sidebar on the
+	 * right and the scale bar and credits at the bottom.
+	 */
+	private void layoutCommandPanel() {
+		int left = 2 * PADDING + BUTTON_SIZE;
+		int right = sidebarOpen ? this.width - PADDING - Sidebar.WIDTH - 2 * BUTTON_GAP : this.width - PADDING;
+		int bottomRow = Math.max(this.font.lineHeight + 2 * PADDING, this.attributionHeight());
+		int top = PADDING + BUTTON_SIZE + 2 * BUTTON_GAP;
+		int bottom = this.height - PADDING - bottomRow - 2 * BUTTON_GAP;
+		this.commandPanel.setBounds(left, top, Math.min(CommandPanel.PREFERRED_WIDTH, right - left),
+				Math.min(CommandPanel.PREFERRED_HEIGHT, bottom - top));
+	}
+
+	/** Whether the mouse is over the sidebar or the WorldEdit panel (not the map). */
+	private boolean overPanel(double mouseX, double mouseY) {
+		return (sidebarOpen && this.sidebar.contains(mouseX, mouseY))
+				|| (this.commandPanel != null && this.commandPanel.contains(mouseX, mouseY));
+	}
+
+	/**
+	 * The right-click menu's commands: the favourites, each with its pattern's block, and one to open the panel
+	 * with all of them. They run on the selection, wherever the menu was opened.
+	 */
+	private List<MapContextMenu.Entry> commandEntries() {
+		List<MapContextMenu.Entry> entries = new ArrayList<>();
+		entries.add(MapContextMenu.Entry.header(Component.translatable("pantograph.commands.menu.header")));
+		for (CommandLibrary.Command command : Pantograph.library().favoriteCommands()) {
+			entries.add(new MapContextMenu.Entry(Component.literal(command.displayName()),
+					WorldEditCommands.unavailableReason(command.command), () -> WorldEditCommands.run(command.command),
+					Blocks.iconOfPattern(CommandText.patternOf(command.command)), Component.literal(command.command)));
+		}
+		entries.add(new MapContextMenu.Entry(Component.translatable("pantograph.commands.menu.all"), null,
+				() -> this.commandPanel.open(CommandPanel.Tab.COMMANDS)));
+		return entries;
 	}
 
 	/**
@@ -492,13 +587,18 @@ public final class MapScreen extends Screen {
 		}
 		int textWidth = this.font.width(notice.text());
 		// Centred, but clear of the buttons on both sides of the top row; below them if it doesn't fit between them.
-		int leftEdge = this.topLeftX(3) + BUTTON_SIZE + 2 * PADDING;
+		int leftEdge = this.redoButton.getRight() + 2 * PADDING;
 		int right = this.topRightX(2) - 2 * PADDING;
 		int x = Math.clamp((this.width - textWidth) / 2, leftEdge, Math.max(leftEdge, right - textWidth));
 		int y = PADDING + (BUTTON_SIZE - this.font.lineHeight) / 2 + 1;
 		if (x + textWidth > right) {
 			x = Math.max(2 * PADDING, (this.width - textWidth) / 2);
 			y += BUTTON_SIZE + BUTTON_GAP + PADDING;
+			if (CommandPanel.isOpen()) {
+				// Not over the panel under the toolbar: below it.
+				int[] panel = this.commandPanel.bounds();
+				y = panel[1] + panel[3] + PADDING + 3;
+			}
 		}
 		int background = (int) (alpha * 0xC0) << 24;
 		graphics.fill(x - PADDING, y - 3, x + textWidth + PADDING, y + this.font.lineHeight + 1, background);
@@ -597,6 +697,10 @@ public final class MapScreen extends Screen {
 			WorldEditSelection.cancelMove();
 			return true;
 		}
+		// The panel first: while typing in it, keys are text, not map controls.
+		if (this.commandPanel.keyPressed(event)) {
+			return true;
+		}
 		if (Pantograph.openMapKey().matches(event)) {
 			this.onClose();
 			return true;
@@ -613,6 +717,11 @@ public final class MapScreen extends Screen {
 			}
 		}
 		return super.keyPressed(event);
+	}
+
+	@Override
+	public boolean charTyped(CharacterEvent event) {
+		return this.commandPanel.charTyped(event) || super.charTyped(event);
 	}
 
 	@Override
@@ -633,6 +742,10 @@ public final class MapScreen extends Screen {
 			if (menu.onAnchor(event.x(), event.y())) {
 				return true;
 			}
+		}
+		// The panel lies over the map and the buttons.
+		if (this.commandPanel.mouseClicked(event, doubleClick)) {
+			return true;
 		}
 		boolean onButton = super.mouseClicked(event, doubleClick);
 		// Clicking focuses a button, which would keep it outlined: only the keyboard (Tab) should leave a focus behind.
@@ -682,6 +795,9 @@ public final class MapScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		if (!this.dragging && this.commandPanel.mouseDragged(event, dx, dy)) {
+			return true;
+		}
 		if (WorldEditSelection.dragging()) {
 			int[] block = MapActions.blockAt(this.view.fromScreen(event.x() * this.pixelRatio(), event.y() * this.pixelRatio()));
 			if (block != null) {
@@ -702,6 +818,9 @@ public final class MapScreen extends Screen {
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		if (sidebarOpen && this.contextMenu == null && this.sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
+			return true;
+		}
+		if (this.contextMenu == null && this.commandPanel.mouseScrolled(mouseX, mouseY, scrollY)) {
 			return true;
 		}
 		if (scrollY != 0) {
@@ -728,7 +847,9 @@ public final class MapScreen extends Screen {
 			sites.add(new MapContextMenu.Entry(Component.translatable(site.translationKey()), null, () -> MapActions.openIn(site, target)));
 		}
 		MapContextMenu.Entry openIn = MapContextMenu.Entry.submenu(Component.translatable("pantograph.menu.open_in"), sites);
-		this.contextMenu = new MapContextMenu(this.font, target, List.of(teleport, pos1, pos2, openIn), (int) guiX, (int) guiY,
+		List<MapContextMenu.Entry> entries = new ArrayList<>(List.of(teleport, pos1, pos2, openIn));
+		entries.addAll(this.commandEntries());
+		this.contextMenu = new MapContextMenu(this.font, target, entries, (int) guiX, (int) guiY,
 				this.width, this.height);
 	}
 

@@ -12,7 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /**
  * Stand-in for the server plugin in a singleplayer world: keeps a cuboid selection whose corners can be set and moved.
- * Only while installed, as other tests check what the map does without the plugin.
+ * Points can be removed too. Only while installed, as other tests check what the map does without the plugin.
  */
 final class FakePlugin {
 
@@ -49,6 +49,12 @@ final class FakePlugin {
 			}
 			case Message.SelectPosition select -> set(player, select.corner(), select.x(), select.z());
 			case Message.MovePoint move -> set(player, points().get(move.index()).corner(), move.toX(), move.toZ());
+			case Message.RemovePoint remove -> {
+				Message.SelectionPoint point = points().get(remove.index());
+				corners[point.corner() - 1] = null;
+				send(player, new Message.PointRemoved(point.corner(), Message.Status.OK, WORLD, point.x(), GROUND, point.z()));
+				sendSelection(player);
+			}
 			default -> { }
 		}
 	}
@@ -56,6 +62,10 @@ final class FakePlugin {
 	private static void set(ServerPlayer player, int corner, int x, int z) {
 		corners[corner - 1] = new Message.SelectionPoint(corner == Message.SelectPosition.PRIMARY, x, GROUND, z);
 		send(player, new Message.PositionSelected(corner, Message.Status.OK, WORLD, x, GROUND, z));
+		sendSelection(player);
+	}
+
+	private static void sendSelection(ServerPlayer player) {
 		send(player, new Message.Selection(WORLD, Message.Shape.CUBOID, GROUND, GROUND, points(), 0, 0, 0, 0));
 	}
 

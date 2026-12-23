@@ -3,6 +3,7 @@ package com.alpsbte.pantograph.gametest;
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.browser.BrowserBridge;
 import com.alpsbte.pantograph.commands.CommandLibrary;
+import com.alpsbte.pantograph.commands.WorldEditOperation;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.server.ServerChannel;
 import com.google.gson.JsonArray;
@@ -21,7 +22,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 
 /**
  * The map in the browser, called as its page calls it: the page itself, the game's state, setting and moving points of a
- * selection (with a stand-in plugin), running saved commands (with the stand-in WorldEdit), and that nobody else can.
+ * selection (with a stand-in plugin), running commands and completing them (with the stand-in WorldEdit), the saved commands and
+ * patterns, the block icons, and that nobody else can.
  * With {@code PANTOGRAPH_GAMETEST_BROWSER} set, that command is then run with the page's address, to try the page itself.
  */
 public final class WebMapGameTest implements FabricClientGameTest {
@@ -43,6 +45,8 @@ public final class WebMapGameTest implements FabricClientGameTest {
 				Pantograph.selectLayer(Pantograph.layers().get(com.alpsbte.pantograph.tiles.MapLayers.OSM));
 				Pantograph.library().commands.clear();
 				Pantograph.library().commands.addAll(CommandLibrary.defaults().commands);
+				Pantograph.library().patterns.clear();
+				Pantograph.library().patterns.addAll(CommandLibrary.defaults().patterns);
 			});
 
 			this.page(context);
@@ -54,6 +58,9 @@ public final class WebMapGameTest implements FabricClientGameTest {
 
 			this.selection(context);
 			this.commands(context);
+			this.panel(context);
+			this.library(context);
+			this.selectionTools(context);
 			this.browser(context);
 			Pantograph.LOGGER.info("Game test: browser map answered as expected on port {}", port);
 		} finally {
@@ -67,7 +74,8 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		HttpResponse<String> page = this.send(context, HttpRequest.newBuilder(URI.create(this.origin + "/")).GET().build());
 		expect(page.statusCode() == 200 && page.body().contains("main.js")
 				&& page.headers().firstValue("Content-Security-Policy").orElse("").contains("frame-ancestors 'none'"), "the page", page);
-		for (String file : new String[] {"style.css", "main.js", "view.js", "tiles.js", "api.js", "icon/undo.png", "icon/redo.png", "icon/zoom_in.png",
+		for (String file : new String[] {"style.css", "main.js", "view.js", "tiles.js", "api.js", "panel.js", "commandtext.js", "icon/commands.png",
+				"icon/selection_type.png", "icon/selection_clear.png", "icon/selection_remove_point.png", "icon/undo.png", "icon/redo.png", "icon/zoom_in.png",
 				"icon/zoom_out.png", "icon/center.png", "icon/sidebar.png", "icon/player_arrow.png", "icon/player_dot.png"}) {
 			HttpResponse<String> response = this.send(context, HttpRequest.newBuilder(URI.create(this.origin + "/" + file)).GET().build());
 			expect(response.statusCode() == 200, file, response);
@@ -131,16 +139,80 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		JsonObject first = commands.get(0).getAsJsonObject();
 		expect(commands.size() == 3 && first.get("command").getAsString().equals("//line orange") && first.get("enabled").getAsBoolean(),
 				"favourites: " + commands, null);
-		for (String[] run : new String[][] {{"//line orange", "/line orange"}, {"//undo", "/undo"}}) {
+		for (String[] run : new String[][] {{"//line orange", "/line orange"}, {"//undo", "/undo"}, {"//set stone", "/set stone"}}) {
 			FakeWorldEdit.lastCommand = null;
 			HttpResponse<String> answer = this.post(context, "/v1/map/commands/run", "{\"command\":\"" + run[0] + "\"}");
 			expect(answer.statusCode() == 200 && json(answer).get("ok").getAsBoolean(), run[0], answer);
 			context.waitFor(client -> run[1].equals(FakeWorldEdit.lastCommand), 100);
 		}
 		FakeWorldEdit.lastCommand = null;
-		HttpResponse<String> unsaved = this.post(context, "/v1/map/commands/run", "{\"command\":\"//set tnt\"}");
+		// Not WorldEdit's: only if saved.
+		HttpResponse<String> unsaved = this.post(context, "/v1/map/commands/run", "{\"command\":\"/time set day\"}");
+		expect(unsaved.statusCode() == 403, "a command that isn't saved", unsaved);
+		HttpResponse<String> untypeable = this.post(context, "/v1/map/commands/run", "{\"command\":\"//set stone\\n\"}");
 		context.waitTicks(5);
-		expect(unsaved.statusCode() == 403 && FakeWorldEdit.lastCommand == null, "a command that isn't saved", unsaved);
+		expect(untypeable.statusCode() == 400 && FakeWorldEdit.lastCommand == null, "a line break in a command", untypeable);
+	}
+
+	private void panel(ClientGameTestContext context) {
+		JsonObject panel = json(this.get(context, "/v1/map/panel"));
+		expect(panel.getAsJsonArray("operations").size() == WorldEditOperation.values().length && panel.getAsJsonArray("commands").size() == 3
+				&& panel.getAsJsonArray("patterns").size() == 2 && panel.getAsJsonArray("selectionTypes").size() == 7, "panel: " + panel, null);
+		for (var operation : panel.getAsJsonArray("operations")) {
+			expect(operation.getAsJsonObject().get("enabled").getAsBoolean(), "operation: " + operation, null);
+		}
+
+		JsonArray completions = json(this.get(context, "/v1/map/complete?line=//set%2050%25stone,50%25gra&cursor=21")).getAsJsonArray("completions");
+		expect(completions.toString().contains("\"50%stone,50%granite\""), "completions: " + completions, null);
+		expect(json(this.get(context, "/v1/map/complete?line=nothing&cursor=3")).getAsJsonArray("completions").isEmpty(), "nothing to complete", null);
+		expect(this.get(context, "/v1/map/complete?line=//set&cursor=x").statusCode() == 400, "a broken cursor", null);
+
+		JsonObject blocks = json(this.get(context, "/v1/map/blocks"));
+		int icons = 0;
+		for (var block : blocks.getAsJsonArray("blocks")) {
+			icons += block.getAsJsonArray().size() == 3 ? 1 : 0;
+		}
+		expect(icons > 800, "only " + icons + " block icons", null);
+		HttpResponse<String> image = this.get(context, "/v1/map/icons.png");
+		expect(image.statusCode() == 200 && image.headers().firstValue("Content-Type").orElse("").equals("image/png"), "the icons", null);
+	}
+
+	/** Saves, changes and deletes a command and a pattern. */
+	private void library(ClientGameTestContext context) {
+		String text = "\"name\":\"Walls\",\"text\":\"//walls stone\"";
+		expect(json(this.post(context, "/v1/map/library/save", "{\"kind\":\"command\"," + text + ",\"favorite\":true}")).get("ok").getAsBoolean(),
+				"saving a command", null);
+		expect(context.computeOnClient(client -> Pantograph.library().commands.getLast().command).equals("//walls stone"), "the saved command", null);
+		String change = "{\"kind\":\"command\",\"oldName\":\"Walls\",\"oldText\":\"//walls stone\",\"name\":\"Walls\",\"text\":\"//walls dirt\",\"favorite\":false}";
+		expect(json(this.post(context, "/v1/map/library/save", change)).get("ok").getAsBoolean(), "changing a command", null);
+		expect(this.post(context, "/v1/map/library/save", change).statusCode() == 409, "changing it again", null);
+		expect(context.computeOnClient(client -> Pantograph.library().commands.size()) == 4, "changed, not added", null);
+
+		// Else a page could save any command to run it.
+		HttpResponse<String> other = this.post(context, "/v1/map/library/save", "{\"kind\":\"command\",\"name\":\"\",\"text\":\"/time set day\",\"favorite\":false}");
+		expect(!json(other).get("ok").getAsBoolean() && context.computeOnClient(client -> Pantograph.library().commands.size()) == 4,
+				"saving a command that isn't WorldEdit's", other);
+
+		String dirt = "{\"kind\":\"command\",\"name\":\"Walls\",\"text\":\"//walls dirt\"";
+		this.post(context, "/v1/map/library/favorite", dirt + ",\"favorite\":true}");
+		expect(context.computeOnClient(client -> Pantograph.library().commands.getLast().favorite), "the favourite", null);
+		expect(this.post(context, "/v1/map/library/delete", dirt + "}").statusCode() == 200, "deleting", null);
+		expect(this.post(context, "/v1/map/library/delete", dirt + "}").statusCode() == 409, "deleting it again", null);
+		expect(context.computeOnClient(client -> Pantograph.library().commands.size()) == 3, "deleted", null);
+	}
+
+	private void selectionTools(ClientGameTestContext context) {
+		this.post(context, "/v1/map/selection/type", "{\"type\":\"poly\"}");
+		context.waitFor(client -> "/sel poly".equals(FakeWorldEdit.lastCommand), 100);
+		expect(this.post(context, "/v1/map/selection/type", "{\"type\":\"poly; op\"}").statusCode() == 400, "an unknown type", null);
+		this.post(context, "/v1/map/selection/clear", "{}");
+		context.waitFor(client -> "/sel".equals(FakeWorldEdit.lastCommand), 100);
+
+		HttpResponse<String> removed = this.post(context, "/v1/map/selection/remove-point", "{}");
+		expect(json(removed).get("ok").getAsBoolean(), "removing a point", removed);
+		this.waitForState(context, "one point less", state -> state.getAsJsonObject("selection").getAsJsonArray("markers").size() == 1);
+		this.post(context, "/v1/actions/pos2", at(48.2079, 16.3746));
+		this.waitForState(context, "both corners again", state -> state.getAsJsonObject("selection").getAsJsonArray("markers").size() == 2);
 	}
 
 	private void browser(ClientGameTestContext context) {

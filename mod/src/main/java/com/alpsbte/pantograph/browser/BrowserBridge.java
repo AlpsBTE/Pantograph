@@ -8,6 +8,7 @@ import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.server.Selections;
 import com.alpsbte.pantograph.tiles.TileDownloader;
 import com.alpsbte.pantograph.tiles.TileFetcher;
+import com.alpsbte.pantograph.commands.ServerCompletions;
 import com.alpsbte.pantograph.commands.WorldEditCommands;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
@@ -29,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -56,8 +58,9 @@ public final class BrowserBridge {
 	private static final int TILE_WORKERS = 4;
 	private static final String MAP_API = "/v1/map/";
 	private static final String TILES = MAP_API + "tiles/";
-	/** The page only loads its own files and can't be framed; tiles are drawn from blobs. */
-	private static final String PAGE_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+	private static final String ICONS = MAP_API + "icons.png";
+	/** The page only loads its own files and can't be framed; blobs are the block icons, which it fetches itself. */
+	private static final String PAGE_POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; "
 			+ "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 	/** How long a request waits for the game's render thread. */
 	private static final long GAME_TIMEOUT_MILLIS = 3_000;
@@ -137,6 +140,7 @@ public final class BrowserBridge {
 	/** Lets go of the tile servers of the map in the browser, e.g. after the layers changed. */
 	public static void closeTiles() {
 		WebMap.closeTiles();
+		BlockIcons.clear();
 	}
 
 	public static synchronized State state() {
@@ -176,6 +180,13 @@ public final class BrowserBridge {
 			if (path.startsWith(TILES)) {
 				requireMethod(method, "GET");
 				handedOn = handOnTile(exchange, path.substring(TILES.length()));
+			} else if (path.equals(ICONS)) {
+				requireMethod(method, "GET");
+				byte[] png = BlockIcons.get().png();
+				if (png == null) {
+					throw new RequestException(404, "No icons");
+				}
+				respond(exchange, 200, "image/png", png);
 			} else if (path.startsWith(MAP_API)) {
 				respond(exchange, 200, map(exchange, method, path.substring(MAP_API.length())));
 			} else if (path.equals("/v1/status")) {
@@ -260,17 +271,34 @@ public final class BrowserBridge {
 	/** Requests of the map in the browser. */
 	private static JsonObject map(HttpExchange exchange, String method, String path) {
 		switch (path) {
-			case "info", "state", "commands" -> {
+			case "blocks" -> {
+				requireMethod(method, "GET");
+				return BlockIcons.get().index();
+			}
+			case "complete" -> {
+				requireMethod(method, "GET");
+				return complete(BridgeRequests.query(exchange.getRequestURI().getRawQuery()));
+			}
+			case "library/save", "library/delete", "library/favorite" -> {
+				requireMethod(method, "POST");
+				return library(path, readBody(exchange));
+			}
+			case "selection/type", "selection/clear", "selection/remove-point" -> {
+				requireMethod(method, "POST");
+				return selectionTool(path, readBody(exchange));
+			}
+			case "info", "state", "commands", "panel" -> {
 				requireMethod(method, "GET");
 				return onGame(switch (path) {
 					case "info" -> WebMap::info;
 					case "state" -> WebMap::state;
+					case "panel" -> WebMap::panel;
 					default -> WebMap::commands;
 				});
 			}
 			case "commands/run" -> {
 				requireMethod(method, "POST");
-				String command = string(readBody(exchange), "command");
+				String command = text(readBody(exchange), "command").strip();
 				return onGame(() -> runCommand(command));
 			}
 			case "selection/preview", "selection/move" -> {
@@ -300,9 +328,99 @@ public final class BrowserBridge {
 		}
 	}
 
+	/** The server's completions of a command line; none if it doesn't answer in time. */
+	private static JsonObject complete(Map<String, String> query) {
+		String line = query.getOrDefault("line", "");
+		if (!WebMap.typeable(line)) {
+			throw new RequestException(400, "line can't be typed in chat");
+		}
+		JsonArray list = new JsonArray();
+		try {
+			int cursor = Integer.parseInt(query.getOrDefault("cursor", ""));
+			for (ServerCompletions.Completion completion : onGame(() -> ServerCompletions.complete(line, cursor))
+					.get(GAME_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
+				JsonObject entry = new JsonObject();
+				entry.addProperty("text", completion.text());
+				entry.addProperty("start", completion.start());
+				list.add(entry);
+			}
+		} catch (NumberFormatException e) {
+			throw new RequestException(400, "cursor must be a whole number");
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		} catch (ExecutionException | TimeoutException | CancellationException e) {
+			// No answer, or a newer request (chat's, say) took its place.
+		}
+		JsonObject json = new JsonObject();
+		json.add("completions", list);
+		return json;
+	}
+
+	/** Changes the saved commands and patterns. 409 if the item isn't there (anymore). */
+	private static JsonObject library(String path, JsonObject body) {
+		String kind = string(body, "kind");
+		boolean command = kind.equals("command");
+		if (!command && !kind.equals("pattern")) {
+			throw new RequestException(400, "kind must be command or pattern");
+		}
+		String name = string(body, "name");
+		String text = string(body, "text");
+		JsonObject answer = switch (path) {
+			case "library/delete" -> onGame(() -> WebMap.delete(command, name, text)) ? new JsonObject() : null;
+			case "library/favorite" -> {
+				boolean favorite = flag(body, "favorite");
+				yield onGame(() -> WebMap.setFavorite(command, name, text, favorite)) ? new JsonObject() : null;
+			}
+			default -> {
+				if (text.isBlank() || !WebMap.typeable(text) || !WebMap.typeable(name)) {
+					throw new RequestException(400, "text missing, or something that can't be typed in chat");
+				}
+				boolean favorite = flag(body, "favorite");
+				boolean change = body.has("oldText");
+				String oldName = change ? string(body, "oldName") : null;
+				String oldText = change ? string(body, "oldText") : null;
+				Selections.Notice notice = onGame(() -> WebMap.save(command, oldName, oldText, name.strip(), text.strip(), favorite));
+				yield notice == null ? null : result(!notice.error(), notice.text());
+			}
+		};
+		if (answer == null) {
+			throw new RequestException(409, "Not saved anymore");
+		}
+		if (!answer.has("ok")) {
+			answer.addProperty("ok", true);
+		}
+		return answer;
+	}
+
+	/** The toolbar's selection buttons. */
+	private static JsonObject selectionTool(String path, JsonObject body) {
+		String type = path.equals("selection/type") ? string(body, "type") : null;
+		if (type != null && !MapActions.SELECTION_TYPES.contains(type)) {
+			throw new RequestException(400, "Unknown selection type");
+		}
+		return onGame(() -> {
+			Minecraft minecraft = Minecraft.getInstance();
+			boolean remove = path.equals("selection/remove-point");
+			Component reason = remove ? MapActions.removePointUnavailableReason(minecraft) : MapActions.selectionTypeUnavailableReason(minecraft);
+			if (reason != null) {
+				return result(false, reason);
+			}
+			if (remove) {
+				MapActions.removeLastPoint(minecraft);
+			} else if (type != null) {
+				MapActions.setSelectionType(minecraft, type);
+			} else {
+				MapActions.clearSelection(minecraft);
+			}
+			JsonObject json = new JsonObject();
+			json.addProperty("ok", true);
+			return json;
+		});
+	}
+
 	private static JsonObject runCommand(String command) {
 		if (!WebMap.mayRun(command)) {
-			throw new RequestException(403, "Not a saved command");
+			throw new RequestException(403, "Neither a WorldEdit command nor a saved one");
 		}
 		Component reason = WorldEditCommands.unavailableReason(command);
 		if (reason != null) {
@@ -454,6 +572,22 @@ public final class BrowserBridge {
 		return value.getAsString();
 	}
 
+	/** A string that can be typed in chat. */
+	private static String text(JsonObject body, String name) {
+		String text = string(body, name);
+		if (!WebMap.typeable(text)) {
+			throw new RequestException(400, name + " can't be typed in chat");
+		}
+		return text;
+	}
+
+	private static boolean flag(JsonObject body, String name) {
+		if (body.get(name) instanceof JsonPrimitive primitive && primitive.isBoolean()) {
+			return primitive.getAsBoolean();
+		}
+		throw new RequestException(400, name + " must be true or false");
+	}
+
 	private static int integer(JsonObject body, String name) {
 		if (unwrap(body.get(name)) instanceof Number number && number.doubleValue() == number.intValue()) {
 			return number.intValue();
@@ -510,7 +644,7 @@ public final class BrowserBridge {
 	}
 
 	/** Runs on the game's render thread and waits for it. */
-	private static <T> T onGame(Supplier<T> task) {
+	static <T> T onGame(Supplier<T> task) {
 		try {
 			return Minecraft.getInstance().submit(task).get(GAME_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
 		} catch (TimeoutException e) {

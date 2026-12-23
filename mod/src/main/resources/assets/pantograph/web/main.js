@@ -2,9 +2,12 @@
 import {ApiError, get, post} from './api.js';
 import {MapView} from './view.js';
 import {TileStore} from './tiles.js';
+import {CommandPanel} from './panel.js';
+import {patternOf} from './commandtext.js';
 
 const POLL_MILLIS = 100;
 const RECONNECT_MILLIS = 1000;
+const FAILURE_MILLIS = 6000;
 const SCROLL_ZOOM_STEP = 0.5;
 const KEY_ZOOM_STEP = 1;
 /** Drawn sizes in CSS pixels: the in-game map's at GUI scale 2. */
@@ -34,6 +37,8 @@ let press = null;
 /** The selection to show while a point is dragged, and until the game's own has caught up. */
 let preview = null;
 let menuTarget = null;
+/** Why the last thing done here failed: {text, until}. The game doesn't know of it, so it has no notice for it. */
+let failure = null;
 
 const ratio = () => window.devicePixelRatio || 1;
 const text = key => info?.texts[key] ?? '';
@@ -52,6 +57,7 @@ function redraw() {
 }
 
 const tiles = new TileStore(redraw);
+const panel = new CommandPanel($('panel'), text, act);
 
 function draw() {
 	if (!view) {
@@ -252,13 +258,20 @@ async function poll() {
 	updateNotice();
 	setAvailable($('undo'), text('commands.undo'), state.undo);
 	setAvailable($('redo'), text('commands.redo'), state.redo);
+	setAvailable($('selection-type'), text('map.selection_type'), state.selectionType);
+	setAvailable($('selection-clear'), `${text('map.selection_clear')} (C)`, state.selectionType);
+	setAvailable($('selection-remove-point'), `${text('map.selection_remove_point')} (Backspace)`, state.removePoint);
+	panel.update(state);
 	updateHover();
 	redraw();
 	setTimeout(poll, wait);
 }
 
 function updateNotice() {
-	const notice = problem ? {text: problem, error: true} : state.notice ?? (state.unavailable && {text: state.unavailable});
+	if (failure && failure.until < Date.now()) {
+		failure = null;
+	}
+	const notice = problem ? {text: problem, error: true} : failure ? {text: failure.text, error: true} : state.notice ?? (state.unavailable && {text: state.unavailable});
 	$('notice').hidden = !notice;
 	if (notice) {
 		$('notice').textContent = notice.text;
@@ -278,7 +291,7 @@ function start(newInfo) {
 	info = newInfo;
 	document.title = `${text('map.title')} - Pantograph`;
 	$('layers-title').textContent = text('sidebar.layer');
-	for (const [id, key] of [['zoom-in', 'map.zoom_in'], ['zoom-out', 'map.zoom_out'], ['center', 'map.center'], ['sidebar-toggle', 'sidebar.layer']]) {
+	for (const [id, key] of [['zoom-in', 'map.zoom_in'], ['zoom-out', 'map.zoom_out'], ['center', 'map.center'], ['commands', 'commands.panel'], ['sidebar-toggle', 'sidebar.layer']]) {
 		$(id).title = text(key);
 	}
 	const zoom = view?.zoom ?? (Number(localStorage.getItem('zoom')) || info.defaultZoom);
@@ -317,14 +330,23 @@ function showLayers() {
 	}));
 }
 
-/** Runs something in the game. How it went is shown by the game's own notice, which comes with the state. */
+/** Runs something in the game. How it went is shown by the game's own notice, which comes with the state; or why it couldn't. */
 async function act(path, body) {
+	failure = null;
+	let answer = null;
+	let reason = null;
 	try {
-		return await post(path, body);
+		answer = await post(path, body);
+		reason = answer.ok ? null : answer.message;
 	} catch (error) {
 		console.warn(`${path}: ${error.message}`);
-		return null;
+		reason = error.status === 409 ? text('web.changed') : error instanceof ApiError ? error.message : text('web.disconnected');
 	}
+	if (reason) {
+		failure = {text: reason, until: Date.now() + FAILURE_MILLIS};
+		updateNotice();
+	}
+	return answer;
 }
 
 function run(command) {
@@ -521,16 +543,24 @@ canvas.addEventListener('contextmenu', async event => {
 		entries.push(title, ...commands.map(command => {
 			const entry = menuEntry(command.name, command, () => run(command.command));
 			entry.title = command.reason ? `${command.command}\n${command.reason}` : command.command;
+			if (panel.blocks.list.length > 0) {
+				entry.prepend(panel.blocks.icon(patternOf(command.command)));
+			}
 			return entry;
 		}));
 	}
+	entries.push(menuEntry(text('commands.menu.all'), {enabled: true}, () => panel.open('commands')));
+	showMenu(entries, event.clientX, event.clientY);
+});
+
+function showMenu(entries, x, y) {
 	const menu = $('menu');
 	menu.replaceChildren(...entries);
 	menu.hidden = false;
-	menu.style.left = `${Math.max(0, Math.min(event.clientX, innerWidth - menu.offsetWidth))}px`;
-	menu.style.top = `${Math.max(0, Math.min(event.clientY, innerHeight - menu.offsetHeight))}px`;
+	menu.style.left = `${Math.max(0, Math.min(x, innerWidth - menu.offsetWidth))}px`;
+	menu.style.top = `${Math.max(0, Math.min(y, innerHeight - menu.offsetHeight))}px`;
 	updateHover();
-});
+}
 
 function menuTitle(label) {
 	const title = document.createElement('div');
@@ -558,14 +588,28 @@ $('menu').addEventListener('contextmenu', event => event.preventDefault());
 
 // Buttons and keys
 
-function runUnlessDisabled(id) {
-	if ($(id).getAttribute('aria-disabled') !== 'true') {
-		run(`//${id}`);
-	}
+function onButton(id, action) {
+	$(id).onclick = () => {
+		if ($(id).getAttribute('aria-disabled') !== 'true') {
+			action();
+		}
+	};
 }
 
-$('undo').onclick = () => runUnlessDisabled('undo');
-$('redo').onclick = () => runUnlessDisabled('redo');
+onButton('undo', () => run('//undo'));
+onButton('redo', () => run('//redo'));
+onButton('selection-clear', () => act('map/selection/clear', {}));
+onButton('selection-remove-point', () => act('map/selection/remove-point', {}));
+onButton('commands', () => panel.toggle());
+onButton('selection-type', () => {
+	const open = !$('menu').hidden && !menuTarget;
+	closeMenu();
+	if (!open && panel.data) {
+		const {left, bottom} = $('selection-type').getBoundingClientRect();
+		showMenu([menuTitle(text('map.selection_type')), ...panel.data.selectionTypes.map(type =>
+			menuEntry(type.name, {enabled: true}, () => act('map/selection/type', {type: type.id})))], left, bottom + 4);
+	}
+});
 $('zoom-in').onclick = () => zoomCentered(KEY_ZOOM_STEP);
 $('zoom-out').onclick = () => zoomCentered(-KEY_ZOOM_STEP);
 $('center').onclick = () => {
@@ -579,15 +623,23 @@ $('sidebar-toggle').onclick = () => {
 document.addEventListener('keydown', event => {
 	const ctrl = event.ctrlKey || event.metaKey;
 	if (event.key === 'Escape') {
-		cancelPress();
-		closeMenu();
+		if (press || !$('menu').hidden) {
+			cancelPress();
+			closeMenu();
+		} else if (panel.isOpen) {
+			panel.back();
+		}
 	} else if (ctrl && !event.altKey && event.key.toLowerCase() === 'z') {
 		event.preventDefault();
-		runUnlessDisabled(event.shiftKey ? 'redo' : 'undo');
+		$(event.shiftKey ? 'redo' : 'undo').click();
 	} else if (!ctrl && !event.altKey && (event.key === '+' || event.key === '=')) {
 		zoomCentered(KEY_ZOOM_STEP);
 	} else if (!ctrl && !event.altKey && event.key === '-') {
 		zoomCentered(-KEY_ZOOM_STEP);
+	} else if (!ctrl && !event.altKey && !event.shiftKey && event.key === 'c') {
+		$('selection-clear').click();
+	} else if (!ctrl && !event.altKey && !event.shiftKey && event.key === 'Backspace') {
+		$('selection-remove-point').click();
 	}
 });
 

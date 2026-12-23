@@ -14,7 +14,7 @@ import net.minecraft.client.multiplayer.ClientSuggestionProvider;
  * Tab completions for a command line, exactly as chat gets them: the client's command tree, which asks the
  * server where the server completes (WorldEdit's patterns, masks and blocks). Render thread only.
  */
-final class ServerCompletions {
+public final class ServerCompletions {
 
 	private String requestedInput = null;
 	private int requestedCursor = -1;
@@ -33,20 +33,8 @@ final class ServerCompletions {
 		}
 		this.requestedInput = commandLine;
 		this.requestedCursor = cursor;
-		ClientPacketListener connection = Minecraft.getInstance().getConnection();
-		// Nothing to complete before the slash (Brigadier can't), nor for commands the server doesn't have.
-		if (connection == null || !commandLine.startsWith("/") || cursor < 1
-				|| connection.getCommands().getRoot().getChild(CommandText.node(commandLine)) == null) {
-			this.clear(commandLine);
-			return;
-		}
-		CompletableFuture<Suggestions> future;
-		try {
-			StringReader reader = new StringReader(commandLine);
-			reader.skip(); // the slash, as chat does
-			ParseResults<ClientSuggestionProvider> parse = connection.getCommands().parse(reader, connection.getSuggestionsProvider());
-			future = connection.getCommands().getCompletionSuggestions(parse, Math.min(cursor, commandLine.length()));
-		} catch (RuntimeException e) {
+		CompletableFuture<Suggestions> future = ask(commandLine, cursor);
+		if (future == null) {
 			this.clear(commandLine);
 			return;
 		}
@@ -59,6 +47,31 @@ final class ServerCompletions {
 		}));
 	}
 
+	/** The completions of a command line at the cursor, once the server answers; null if there is nothing to complete. */
+	private static CompletableFuture<Suggestions> ask(String commandLine, int cursor) {
+		ClientPacketListener connection = Minecraft.getInstance().getConnection();
+		// Nothing to complete before the slash (Brigadier can't), nor for commands the server doesn't have.
+		if (connection == null || !commandLine.startsWith("/") || cursor < 1
+				|| connection.getCommands().getRoot().getChild(CommandText.node(commandLine)) == null) {
+			return null;
+		}
+		try {
+			StringReader reader = new StringReader(commandLine);
+			reader.skip(); // the slash, as chat does
+			ParseResults<ClientSuggestionProvider> parse = connection.getCommands().parse(reader, connection.getSuggestionsProvider());
+			return connection.getCommands().getCompletionSuggestions(parse, Math.min(cursor, commandLine.length()));
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** The completions of a command line at the cursor, once the server answers; for the map in the browser. */
+	public static CompletableFuture<List<Completion>> complete(String commandLine, int cursor) {
+		CompletableFuture<Suggestions> future = ask(commandLine, cursor);
+		return future == null ? CompletableFuture.completedFuture(List.of()) : future.thenApply(suggestions -> suggestions.getList().stream()
+				.map(suggestion -> new Completion(suggestion.getText(), suggestion.getRange().getStart())).toList());
+	}
+
 	private void clear(String commandLine) {
 		this.pending = null;
 		this.input = commandLine;
@@ -68,7 +81,7 @@ final class ServerCompletions {
 	/**
 	 * A completion: replaces {@code commandLine[start, cursor)} with {@code text}.
 	 */
-	record Completion(String text, int start) {}
+	public record Completion(String text, int start) {}
 
 	/**
 	 * The completions for a command line at the cursor. While the answer for it is still on its way, the last

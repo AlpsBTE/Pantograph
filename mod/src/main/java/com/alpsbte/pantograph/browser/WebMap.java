@@ -3,6 +3,7 @@ package com.alpsbte.pantograph.browser;
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.commands.CommandLibrary;
 import com.alpsbte.pantograph.commands.WorldEditCommands;
+import com.alpsbte.pantograph.commands.WorldEditOperation;
 import com.alpsbte.pantograph.config.PantographConfig;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.location.ProjectionContext;
@@ -25,10 +26,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.StringUtil;
 
 /**
  * The map in the browser: its page, and what the page shows and does. The page draws the map itself; everything about
@@ -47,8 +53,21 @@ final class WebMap {
 	private static final String REDO = "//redo";
 	/** The game's texts the page uses, by their translation key without "pantograph.". */
 	private static final List<String> TEXTS = List.of("map.title", "map.center", "map.zoom_in", "map.zoom_out", "sidebar.layer",
-			"commands.undo", "commands.redo", "commands.menu.header", "menu.teleport", "menu.pos1", "menu.pos2",
-			"web.disconnected", "web.busy");
+			"map.selection_type", "map.selection_clear", "map.selection_remove_point",
+			"menu.teleport", "menu.pos1", "menu.pos2", "web.disconnected", "web.busy", "web.changed",
+			"commands.panel", "commands.undo", "commands.redo", "commands.menu.header", "commands.menu.all",
+			"commands.tab.run", "commands.tab.commands", "commands.tab.patterns", "commands.close", "commands.command_header",
+			"commands.pattern_label", "commands.replace_label", "commands.with_label", "commands.thickness", "commands.thickness.tooltip",
+			"commands.pattern_hint", "commands.mask_hint", "commands.search_hint", "commands.name_hint", "commands.command_hint",
+			"commands.group.favorite_patterns", "commands.group.patterns", "commands.group.worldedit", "commands.group.blocks",
+			"commands.group.favorite_commands", "commands.group.commands", "commands.run", "commands.run.tooltip", "commands.save_command",
+			"commands.save_command.tooltip", "commands.save_pattern", "commands.saved_pattern", "commands.needs_pattern",
+			"commands.new", "commands.new_command", "commands.edit_command", "commands.new_pattern", "commands.edit_pattern", "commands.name",
+			"commands.editor_hint", "commands.command", "commands.favorite_toggle.command", "commands.favorite_toggle.pattern",
+			"commands.save", "commands.cancel", "commands.delete", "commands.delete_confirm", "commands.back", "commands.click_to_edit",
+			"commands.action.run", "commands.action.use", "commands.action.edit", "commands.action.delete", "commands.favorite",
+			"commands.unfavorite", "commands.empty.commands", "commands.empty.patterns", "commands.empty.search", "commands.empty");
+	private static final int MAX_TEXT_LENGTH = 512;
 
 	/** Per layer id; guarded by itself. */
 	private static final Map<String, TileFetcher> fetchers = new HashMap<>();
@@ -59,10 +78,11 @@ final class WebMap {
 		Map<String, PageFile> files = new HashMap<>();
 		files.put("/", new PageFile("web/index.html", "text/html; charset=utf-8"));
 		files.put("/style.css", new PageFile("web/style.css", "text/css; charset=utf-8"));
-		for (String script : List.of("main", "view", "tiles", "api")) {
+		for (String script : List.of("main", "view", "tiles", "api", "panel", "commandtext")) {
 			files.put("/" + script + ".js", new PageFile("web/" + script + ".js", "text/javascript; charset=utf-8"));
 		}
-		for (String icon : List.of("undo", "redo", "zoom_in", "zoom_out", "center", "sidebar")) {
+		for (String icon : List.of("undo", "redo", "zoom_in", "zoom_out", "center", "sidebar", "commands", "selection_type", "selection_clear",
+				"selection_remove_point")) {
 			files.put("/icon/" + icon + ".png", new PageFile("textures/gui/sprites/icon/" + icon + ".png", "image/png"));
 		}
 		for (String marker : List.of("player_arrow", "player_dot")) {
@@ -163,7 +183,8 @@ final class WebMap {
 		json.add("layers", layers);
 		JsonObject texts = new JsonObject();
 		for (String key : TEXTS) {
-			texts.addProperty(key, Component.translatable("pantograph." + key).getString());
+			// As in the language file, with its %s.
+			texts.addProperty(key, Language.getInstance().getOrDefault("pantograph." + key));
 		}
 		json.add("texts", texts);
 		return json;
@@ -210,6 +231,10 @@ final class WebMap {
 		}
 		json.add("undo", availability(WorldEditCommands.unavailableReason(UNDO)));
 		json.add("redo", availability(WorldEditCommands.unavailableReason(REDO)));
+		json.add("selectionType", availability(MapActions.selectionTypeUnavailableReason(minecraft)));
+		json.add("removePoint", availability(MapActions.removePointUnavailableReason(minecraft)));
+		json.addProperty("shape", WorldEditSelection.current().shape().name());
+		json.addProperty("panel", panelRevision(minecraft));
 		return json;
 	}
 
@@ -301,9 +326,144 @@ final class WebMap {
 		return json;
 	}
 
-	/** Whether the page may run a command: one the player saved, undo or redo. */
+	/** Whether the page may run a command: WorldEdit's, which start with two slashes, and any the player saved. */
 	static boolean mayRun(String command) {
-		return command.equals(UNDO) || command.equals(REDO)
-				|| Pantograph.library().commands.stream().anyMatch(saved -> command.equals(saved.command));
+		return isWorldEdit(command) || Pantograph.library().commands.stream().anyMatch(saved -> command.equals(saved.command.strip()));
+	}
+
+	private static boolean isWorldEdit(String command) {
+		return command.startsWith("//");
+	}
+
+	/** Whether a text can be typed in chat: the server disconnects players who send other characters. */
+	static boolean typeable(String text) {
+		return text.length() <= MAX_TEXT_LENGTH && text.codePoints().allMatch(StringUtil::isAllowedChatCharacter);
+	}
+
+	/** Changes when {@link #panel} would: with the library, and the commands the server offers. */
+	private static String panelRevision(Minecraft minecraft) {
+		int library = 1;
+		for (List<? extends CommandLibrary.Item> items : List.of(Pantograph.library().commands, Pantograph.library().patterns)) {
+			for (CommandLibrary.Item item : items) {
+				library = 31 * library + Objects.hash(item.name(), item.text(), item.favorite());
+			}
+			library = 31 * library + items.size();
+		}
+		ClientPacketListener connection = minecraft.getConnection();
+		return library + "/" + (connection == null ? 0 : System.identityHashCode(connection.getCommands()));
+	}
+
+	/** What the WorldEdit panel offers: its commands, the selection types, and the saved commands and patterns. */
+	static JsonObject panel() {
+		JsonObject json = new JsonObject();
+		json.addProperty("revision", panelRevision(Minecraft.getInstance()));
+		json.addProperty("maxThickness", WorldEditOperation.MAX_THICKNESS);
+		JsonArray operations = new JsonArray();
+		for (WorldEditOperation operation : WorldEditOperation.values()) {
+			JsonObject entry = availability(WorldEditCommands.unavailableReason("/" + operation.node()));
+			entry.addProperty("command", "/" + operation.node());
+			entry.addProperty("name", Component.translatable(operation.translationKey()).getString());
+			entry.addProperty("tooltip", Component.translatable(operation.translationKey() + ".tooltip").getString());
+			entry.addProperty("mask", operation.hasMask());
+			entry.addProperty("thickness", operation.hasThickness());
+			Message.Shape shape = operation.requiredShape();
+			if (shape != null) {
+				entry.addProperty("shape", shape.name());
+				entry.addProperty("shapeHint", Component.translatable("pantograph.commands.needs_shape." + shape.name().toLowerCase(Locale.ROOT)).getString());
+			}
+			operations.add(entry);
+		}
+		json.add("operations", operations);
+		JsonArray types = new JsonArray();
+		for (String type : MapActions.SELECTION_TYPES) {
+			JsonObject entry = new JsonObject();
+			entry.addProperty("id", type);
+			entry.addProperty("name", MapActions.selectionTypeName(type).getString());
+			types.add(entry);
+		}
+		json.add("selectionTypes", types);
+		json.add("commands", items(Pantograph.library().commands, true));
+		json.add("patterns", items(Pantograph.library().patterns, false));
+		return json;
+	}
+
+	private static JsonArray items(List<? extends CommandLibrary.Item> items, boolean commands) {
+		JsonArray list = new JsonArray();
+		for (CommandLibrary.Item item : items) {
+			JsonObject entry = availability(commands ? WorldEditCommands.unavailableReason(item.text()) : null);
+			entry.addProperty("name", Objects.requireNonNullElse(item.name(), ""));
+			entry.addProperty("text", item.text());
+			entry.addProperty("favorite", item.favorite());
+			list.add(entry);
+		}
+		return list;
+	}
+
+	// The library. Items have no id, so the page names them by what they are; equal ones are interchangeable.
+
+	private static List<? extends CommandLibrary.Item> library(boolean commands) {
+		return commands ? Pantograph.library().commands : Pantograph.library().patterns;
+	}
+
+	private static CommandLibrary.Item find(boolean commands, String name, String text) {
+		return library(commands).stream()
+				.filter(item -> text.equals(item.text()) && name.equals(Objects.requireNonNullElse(item.name(), ""))).findFirst().orElse(null);
+	}
+
+	/** @return whether the item was there */
+	static boolean setFavorite(boolean command, String name, String text, boolean favorite) {
+		CommandLibrary.Item item = find(command, name, text);
+		if (item == null) {
+			return false;
+		}
+		item.setFavorite(favorite);
+		Pantograph.saveLibrary();
+		return true;
+	}
+
+	/** @return whether the item was there */
+	static boolean delete(boolean command, String name, String text) {
+		CommandLibrary.Item item = find(command, name, text);
+		if (item == null) {
+			return false;
+		}
+		library(command).remove(item);
+		Pantograph.saveLibrary();
+		Selections.message(Component.translatable("pantograph.commands.deleted", item.displayName()), false);
+		return true;
+	}
+
+	/**
+	 * Changes a saved item, or adds one ({@code oldText} null).
+	 *
+	 * @return the answer for the player, or null if the item isn't there anymore
+	 */
+	static Selections.Notice save(boolean command, String oldName, String oldText, String name, String text, boolean favorite) {
+		// Saved commands may be run from the browser, so what isn't WorldEdit's is only taken over from the game.
+		if (command && !isWorldEdit(text) && !text.equals(oldText)) {
+			return new Selections.Notice(Component.translatable("pantograph.web.only_worldedit"), true, 0, 0);
+		}
+		CommandLibrary.Item item;
+		if (oldText != null) {
+			item = find(command, oldName, oldText);
+			if (item == null) {
+				return null;
+			}
+		} else if (command) {
+			CommandLibrary.Command added = new CommandLibrary.Command();
+			Pantograph.library().commands.add(added);
+			item = added;
+		} else {
+			CommandLibrary.Pattern added = new CommandLibrary.Pattern();
+			Pantograph.library().patterns.add(added);
+			item = added;
+		}
+		item.setName(name);
+		item.setText(text);
+		item.setFavorite(favorite);
+		Pantograph.saveLibrary();
+		Component saved = Component.translatable("pantograph.commands.saved", item.displayName());
+		Selections.message(saved, false);
+		return new Selections.Notice(saved, false, 0, 0);
 	}
 }

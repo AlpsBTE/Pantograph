@@ -248,5 +248,7 @@
 	"pantograph.map.web": "Apri nel browser (ad es. su un secondo schermo)",
 	"pantograph.web.unavailable": "La mappa nel browser non è attiva (vedi /pantograph)",
 	"pantograph.web.disconnected": "Nessuna connessione a Minecraft",
-	"pantograph.web.busy": "Minecraft è occupato…"
+	"pantograph.web.busy": "Minecraft è occupato…",
+	"pantograph.web.only_worldedit": "I comandi che non iniziano con // si possono salvare solo nel gioco",
+	"pantograph.web.changed": "Nel frattempo è stato modificato nel gioco"
 }

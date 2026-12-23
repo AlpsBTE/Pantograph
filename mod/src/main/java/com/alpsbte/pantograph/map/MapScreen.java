@@ -48,7 +48,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.InputQuirks;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -82,10 +81,6 @@ public final class MapScreen extends Screen {
 	/** Longest the scale bar gets, in GUI pixels (its label comes on top). */
 	private static final int SCALE_BAR_MAX = 80;
 
-	/** WorldEdit's {@code //sel}: its command node is called "/sel". */
-	private static final String SEL = "/sel";
-	/** WorldEdit's selection types, as {@code //sel} takes them. */
-	private static final List<String> SELECTION_TYPES = List.of("cuboid", "extend", "poly", "ellipsoid", "sphere", "cyl", "convex");
 	private static final long NOTICE_FADE_MILLIS = 500;
 	private static final int NOTICE_ERROR = 0xD04040;
 	private static final int NOTICE_ERROR_TEXT = 0xFF8080;
@@ -182,10 +177,10 @@ public final class MapScreen extends Screen {
 		this.selectionTypeButton = this.addRenderableWidget(this.iconButton("selection_type",
 				Component.translatable("pantograph.map.selection_type"), this::openSelectionTypeMenu, 0, 0));
 		this.selectionClearButton = this.addRenderableWidget(this.iconButton("selection_clear",
-				Component.translatable("pantograph.map.selection_clear"), this::clearSelection, 0, 0));
+				Component.translatable("pantograph.map.selection_clear"), () -> MapActions.clearSelection(this.minecraft), 0, 0));
 		this.withKey(this.selectionClearButton, CLEAR);
 		this.selectionRemovePointButton = this.addRenderableWidget(this.iconButton("selection_remove_point",
-				Component.translatable("pantograph.map.selection_remove_point"), this::removeLastPoint, 0, 0));
+				Component.translatable("pantograph.map.selection_remove_point"), () -> MapActions.removeLastPoint(this.minecraft), 0, 0));
 		this.withKey(this.selectionRemovePointButton, REMOVE_POINT);
 		this.undoButton = this.addRenderableWidget(this.iconButton("undo", Component.translatable("pantograph.commands.undo"),
 				() -> WorldEditCommands.run("//undo"), 0, 0));
@@ -254,9 +249,9 @@ public final class MapScreen extends Screen {
 
 	/** The toolbar's WorldEdit buttons work while the server offers the player their command; otherwise they say why not. */
 	private void updateToolbar() {
-		Component sel = this.selCommandUnavailableReason();
+		Component sel = MapActions.selectionTypeUnavailableReason(this.minecraft);
 		this.updateButton(this.selectionTypeButton, sel);
-		this.updateButton(this.selectionRemovePointButton, this.removePointUnavailableReason());
+		this.updateButton(this.selectionRemovePointButton, MapActions.removePointUnavailableReason(this.minecraft));
 		this.updateButton(this.selectionClearButton, sel);
 		this.updateButton(this.undoButton, WorldEditCommands.unavailableReason("//undo"));
 		this.updateButton(this.redoButton, WorldEditCommands.unavailableReason("//redo"));
@@ -273,65 +268,11 @@ public final class MapScreen extends Screen {
 		button.setTooltip(Tooltip.create(reason == null ? tooltip : tooltip.copy().append("\n").append(reason)));
 	}
 
-	/** Why WorldEdit's {@code //sel} can't be used, or null if it can. The server only sends commands the player may use. */
-	private Component selCommandUnavailableReason() {
-		ClientPacketListener connection = this.minecraft.getConnection();
-		if (connection == null) {
-			return Component.translatable("pantograph.menu.teleport.not_connected");
-		}
-		return connection.getCommands().getRoot().getChild(SEL) == null
-				? Component.translatable("pantograph.map.selection_unavailable")
-				: null;
-	}
-
-	/** Why the last point of the selection can't be removed, or null if it can. */
-	private Component removePointUnavailableReason() {
-		ServerChannel.ServerPlugin plugin = ServerChannel.serverPlugin();
-		if (this.minecraft.getConnection() == null) {
-			return Component.translatable("pantograph.menu.teleport.not_connected");
-		}
-		if (plugin == null || !plugin.canRemovePoints()) {
-			return Component.translatable("pantograph.map.selection_remove_point.unsupported");
-		}
-		PantographConfig.Selection settings = Pantograph.config().selection;
-		if (!settings.show && !settings.onMinimap) {
-			// Without it we don't receive the selection, so we don't know its points.
-			return Component.translatable("pantograph.map.selection_remove_point.hidden");
-		}
-		return WorldEditSelection.lastAdded() < 0 ? Component.translatable("pantograph.map.selection_remove_point.none") : null;
-	}
-
-	/** Asks the server to remove the point added last. */
-	private void removeLastPoint() {
-		int index = WorldEditSelection.lastAdded();
-		if (index >= 0 && this.removePointUnavailableReason() == null) {
-			Selections.remove(index, WorldEditSelection.current().points().get(index));
-		}
-	}
-
-	/** Runs {@code //sel} without a type: WorldEdit clears the selection. */
-	private void clearSelection() {
-		ClientPacketListener connection = this.minecraft.getConnection();
-		if (connection != null && this.selCommandUnavailableReason() == null) {
-			WorldEditSelection.cancelMove();
-			connection.sendCommand(SEL);
-			Selections.info(Component.translatable("pantograph.map.selection_cleared"));
-		}
-	}
-
 	/** A menu of WorldEdit's selection types under the button; picking one runs {@code //sel <type>}. */
 	private void openSelectionTypeMenu() {
 		List<MapContextMenu.Entry> entries = new ArrayList<>();
-		for (String type : SELECTION_TYPES) {
-			Component name = Component.translatable("pantograph.selection.type." + type);
-			entries.add(new MapContextMenu.Entry(name, null, () -> {
-				ClientPacketListener connection = this.minecraft.getConnection();
-				if (connection != null) {
-					WorldEditSelection.cancelMove();
-					connection.sendCommand(SEL + " " + type);
-					Selections.info(Component.translatable("pantograph.map.selection_type_set", name));
-				}
-			}));
+		for (String type : MapActions.SELECTION_TYPES) {
+			entries.add(new MapContextMenu.Entry(MapActions.selectionTypeName(type), null, () -> MapActions.setSelectionType(this.minecraft, type)));
 		}
 		// Under the button.
 		this.contextMenu = new MapContextMenu(this.font, Component.translatable("pantograph.map.selection_type"), entries,

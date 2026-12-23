@@ -12,7 +12,11 @@
 	<canvas id="map"></canvas>
 
 	<div id="toolbar" class="buttons">
-		<button id="undo"><img src="icon/undo.png" alt=""></button>
+		<button id="commands"><img src="icon/commands.png" alt=""></button>
+		<button id="selection-type" class="group"><img src="icon/selection_type.png" alt=""></button>
+		<button id="selection-clear"><img src="icon/selection_clear.png" alt=""></button>
+		<button id="selection-remove-point"><img src="icon/selection_remove_point.png" alt=""></button>
+		<button id="undo" class="group"><img src="icon/undo.png" alt=""></button>
 		<button id="redo"><img src="icon/redo.png" alt=""></button>
 	</div>
 	<div id="controls" class="buttons">
@@ -20,6 +24,8 @@
 		<button id="zoom-out"><img src="icon/zoom_out.png" alt=""></button>
 		<button id="center"><img src="icon/center.png" alt=""></button>
 	</div>
+
+	<section id="panel" class="panel" hidden></section>
 
 	<button id="sidebar-toggle"><img src="icon/sidebar.png" alt=""></button>
 	<aside id="sidebar" class="panel" hidden>

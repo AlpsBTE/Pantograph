@@ -25,6 +25,15 @@ export const post = (path, body) => send(path, {
 	body: JSON.stringify(body)
 });
 
+/** The image with the block icons, as a Blob. */
+export async function icons() {
+	const response = await fetch('/v1/map/icons.png', {headers: HEADERS});
+	if (!response.ok) {
+		throw new ApiError(response.status, 'No icons');
+	}
+	return response.blob();
+}
+
 /** A tile's image as a Blob; null with the status if there is none. */
 export async function tile(layer, key, signal) {
 	const response = await fetch(`/v1/map/tiles/${encodeURIComponent(layer)}/${key.z}/${key.x}/${key.y}`, {headers: HEADERS, signal});

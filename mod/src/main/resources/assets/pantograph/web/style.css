@@ -59,6 +59,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* Not the disabled attribute: that would also hide the tooltip saying why. */
 .buttons button[aria-disabled=true] { cursor: default; background: var(--control); border-color: var(--separator); }
 .buttons button[aria-disabled=true] img { opacity: .35; }
+.buttons .group { margin-left: 8px; }
+#commands { background: var(--accent); }
+#commands:hover { background: #5ca0f0; }
 #center[aria-pressed=true] { background: var(--selected); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* The icons are 11 pixels wide, but only 9 without the room for their shadow: centre those. */
@@ -87,6 +90,69 @@ button img { width: 22px; height: 22px; image-rendering: pixelated; transform: t
 #menu button { display: block; width: 100%; padding: 4px 8px; text-align: left; background: none; border: 0; }
 #menu button:hover, #menu button:focus-visible { background: var(--selected); outline: 0; }
 #menu button[aria-disabled=true] { color: var(--text-disabled); background: none; cursor: default; }
+
+#menu .block-icon { width: 24px; height: 24px; margin: -4px 6px -4px -4px; zoom: .75; vertical-align: middle; }
+
+/* The WorldEdit panel: CommandPanel and ItemList in the mod */
+#panel { position: fixed; top: 56px; left: 56px; width: min(760px, 100% - 64px); height: min(500px, 100% - 104px); display: flex; flex-direction: column; }
+#panel button { background: none; border: 0; border-radius: 0; padding: 0; }
+#panel .tabs { display: flex; background: var(--header); border-bottom: 2px solid var(--separator); }
+#panel .tabs button { padding: 8px 16px; color: var(--text-dim); border-bottom: 3px solid transparent; margin-bottom: -2px; }
+#panel .tabs button:hover { background: #293039; }
+#panel .tabs button[aria-pressed=true] { color: #fff; background: var(--background); border-color: var(--accent); }
+#panel .tabs .close { margin-left: auto; }
+#panel .dim, #panel .detail { color: var(--text-dim); }
+#panel .empty { padding: 12px; }
+.run { display: flex; flex: 1; min-height: 0; }
+.operations { width: 150px; flex: none; border-right: 2px solid var(--separator); overflow: auto; }
+.operations .dim { padding: 8px 12px 4px; }
+#panel .operations button { display: block; width: 100%; padding: 5px 12px; text-align: left; }
+#panel .operations button:hover { background: #293039; }
+#panel .operations button[aria-pressed=true] { background: var(--selected); }
+#panel .unavailable { color: var(--text-disabled); }
+.hint { padding: 8px 12px; color: #ffd050; }
+.column { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; }
+.row label { width: 90px; flex: none; }
+.row input { flex: 1; min-width: 0; height: 32px; padding: 0 8px; font: inherit; color: #fff; background: #000; border: 2px solid var(--text-dim); border-radius: 0; user-select: text; -webkit-user-select: text; }
+.row input:focus { outline: 0; border-color: #fff; }
+.row input::placeholder { color: var(--text-disabled); }
+.list { flex: 1; min-height: 0; margin-top: 8px; overflow: auto; scrollbar-color: var(--border) transparent; }
+.header { display: flex; align-items: center; gap: 8px; padding: 4px 12px; color: var(--text-dim); }
+.header::after { content: ""; flex: 1; height: 2px; background: var(--separator); }
+.item { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 8px; cursor: pointer; white-space: nowrap; content-visibility: auto; contain-intrinsic-height: 36px; }
+.item:hover, .item.highlighted { background: #293039; }
+.item.selected { background: var(--selected); }
+.item .title { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 30%; }
+.item .title:has(+ .detail:not(:empty)) { min-width: min(50%, max-content); }
+.item .detail { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.block-icon { display: inline-block; flex: none; width: 32px; height: 32px; image-rendering: pixelated; }
+#panel .action { width: 28px; height: 32px; flex: none; color: var(--text-dim); }
+#panel .action:hover { background: var(--control-hover); color: #fff; }
+#panel .action.go:not(.unavailable) { color: #70d070; }
+#panel .action.go.unavailable { color: var(--text-disabled); }
+#panel .action.danger:hover, #panel .danger.armed { color: #e05050; }
+#panel .star { color: #4a5058; width: 20px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.glyph { width: 14px; height: 14px; fill: currentColor; shape-rendering: crispEdges; vertical-align: middle; }
+#panel .primary .glyph { margin: -3px 8px 0 0; }
+#panel .star:hover { color: #8a9098; }
+#panel .star.on { color: #ffc83d; }
+#panel .star.saved:not(.on) { color: #e0e0e0; }
+#panel .button { min-width: 32px; height: 32px; padding: 0 12px; flex: none; background: var(--control); border: 2px solid var(--border); }
+#panel .button.star { width: 32px; padding: 0; }
+#panel .button:hover { background: var(--control-hover); }
+#panel .button.primary { background: var(--accent); min-width: 90px; }
+#panel .button.primary:hover { background: #5ca0f0; }
+#panel .button.armed { background: #7a2020; }
+#panel .button[aria-disabled=true] { background: var(--control); color: var(--text-disabled); cursor: default; }
+.stepper { display: flex; align-items: center; }
+.stepper span { width: 40px; text-align: center; }
+#panel .stepper .button { padding: 0; }
+#panel .favorite { display: flex; align-items: center; gap: 4px; }
+#panel .back { width: 28px; height: 28px; color: var(--text-dim); }
+#panel .back:hover { background: #293039; color: #fff; }
+.footer { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 2px solid var(--separator); }
+.preview { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e0e0e0; }
 
 #notice { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); max-width: 50%; padding: 6px 10px; background: rgba(0, 0, 0, .75); }
 #notice.error { color: #ff8080; border-bottom: 2px solid #d04040; }

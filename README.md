@@ -6,64 +6,66 @@
 
 <h1 align="center">Pantograph</h1>
 <p align="center">
-An orientation and building utility for the BuildTheEarth project, allowing you to use WorldEdit and execute commands directly ontop of a map
+An orientation and building utility for the BuildTheEarth project, allowing you to use WorldEdit and run commands directly on top of a map
 </p>
 
 ## About the Project
-Pantograph is a feature rich Minecraft Fabric mod, that adds a Map/Minimap that shows your real world position, based on the BuildTheEarth projection.
+Pantograph is a Minecraft Fabric mod that adds a map and minimap showing your real world position on BuildTheEarth servers.
 
 ![The map open with OSM](docs/images/map-osm.png)
 ![Minimap with Orthophoto in Vaduz](docs/images/minimap.png)
 
-On top of all the basic features like Teleporting, seeing other players on the map, regardless of where they are, switching Map types, Satellite, etc.,
-Pantograph adds the ability to make WorldEdit selections, and execute commands quickly, directly on the map, without having to select a position in a browser, run /tpll, and make the selection.
-This allows for fast sketching, and marking of features on the ground, like street markings. 
+You can teleport, see other players and switch between map types like satellite images.
+You can also make WorldEdit selections and run commands directly on the map, without having to look up a position in the browser and use /tpll first.
+This makes it quick to sketch things on the ground, like street markings.
 
 ![The map open with Orthophoto and a WorldEdit selection](docs/images/map-selection.png)
 
-WorldEdit patterns and Commands can be saved and configured directly on the map, with the worldedit panel.
-Favourited commands are then shown on the right click menu, to be able to quickly run your most used commands, saving you lots of time.
+WorldEdit patterns and commands can be saved in the WorldEdit panel on the map.
+Your favourite commands also show up in the right click menu.
 
 ![The map open](docs/images/map-command.png)
 
-Additionally, there is an optional browser extension that lets you, among other things, teleport and, set your pos1/pos2 directly on Google Maps and some regional GIS like swisstopo, geoland.at, and map.geo.llv.li
+If you have a second screen, you can also open the map in your browser with the button on the map.
+
+## Browser Extension
+The optional browser extension lets you teleport and set your pos1/pos2 directly on Google Maps, swisstopo, geoland.at and map.geo.llv.li.
+
+- **Chrome**: [Chrome Web Store](https://chromewebstore.google.com/detail/mnamioapbejcpnjldaealmmkmglkmkfn)
+- **Firefox**: still being reviewed, coming soon
 
 ![Google Maps with the extension](docs/images/extension-gmaps.png)
 ![Swisstopo with the extension](docs/images/extension-swisstopo.png)
 ![Geodatenportal Liechtenstein with the extension](docs/images/extension-geodatenportal-li.png)
 
-The extension also lets you sync your ingame position and camera rotation to exactly match Google Street View.
+It can also sync your ingame position and camera with Google Street View.
 
 ![Google Street View and Minecraft side by side](docs/images/extension-street-view-sync.png)
-
-Btw, the name Pantograph, comes from the machanical duplication tool, as you are "duplicating" features of the real world map, directly onto the Minecraft world.
 
 ## Install
 1. Create a Minecraft Fabric instance for 26.3 (Fabric Loader 0.19.5 or newer, Java 25)
 2. Download [Fabric API](https://modrinth.com/mod/fabric-api) for 26.3 and put it in your mods folder
-3. Download the latest release from the [releases page](https://github.com/AlpsBTE/Pantograph/releases) and put it in your mods folder
-4. Join a BuildTheEarth server and press N to open up the map (configurable)
+3. Download `pantograph-<version>.jar` from the [releases page](https://github.com/AlpsBTE/Pantograph/releases) and put it in your mods folder
+4. Join a BuildTheEarth server and press N to open the map (you can change the key in the controls)
 
 Optionally, install [JourneyMap](https://modrinth.com/mod/journeymap) to show JourneyMap's map of the world on top of the real-world one.
 
 ## Server Side
-Some features like the WorldEdit selections require a serverside Paper plugin to be installed.
-The plugin can also be found at the [releases page](https://github.com/AlpsBTE/Pantograph/releases).
+Some features, like the WorldEdit selections, only work if the server has the Pantograph plugin installed.
+Server owners can download `pantograph-plugin-<version>.jar` from the [releases page](https://github.com/AlpsBTE/Pantograph/releases) and put it in the plugins folder of their Paper server.
 
 ## Features
-- Display world maps/orthophotos/satellite imagry directly in Minecraft, either as a minimap or dedicated screen
-- Show the real world location and altitude of every connected player
-- Teleport directly to a point on the map
-- Show a block and chunk grid ontop of the real world maps
-- Display your journeymap tiles ontop of the real world maps
-- Right click on the map to select your WorldEdit pos1 and pos2 directly on the uppermost block at that position.
-- Change WorldEdit selection type while the map is open
-- Clear WorldEdit selection while the map is open
-- Drag to move points of your WorldEdit selection on the map
-- Delete your last WorldEdit selection point on the map
-- Configure, save, name and favourite WorldEdit patterns per UI on the map.
-- Configure, save, name, favourite and run WorldEdit commands per UI on the map.
-- Run favourited commands directly with the right click menu
-- Display a compass under your minimap, with north pointing to the real world north
-- Teleport, and select WorldEdit positions directly in Google Maps in the browser
-- Sync your player position and camera rotation to match Google Street View
+- Show street maps and satellite images in Minecraft, as a minimap or full screen
+- See where other players are in the real world, and how high up
+- Teleport to any point on the map
+- Set, move and clear your WorldEdit selection on the map
+- Save your favourite WorldEdit commands and patterns, and run them from the map
+- Show a block and chunk grid on the map
+- Show your JourneyMap map on top of the real world map
+- Show a compass below the minimap that points to the real north
+- Open the map in your browser
+- Teleport and set WorldEdit positions from Google Maps
+- Sync your position and camera with Google Street View
+
+## About the Name
+A pantograph is a mechanical tool for copying drawings, just like you are copying the real world into Minecraft.

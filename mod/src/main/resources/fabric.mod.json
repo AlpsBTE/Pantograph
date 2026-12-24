@@ -3,7 +3,7 @@
 	"id": "pantograph",
 	"version": "${version}",
 	"name": "Pantograph",
-	"description": "Full-screen OpenStreetMap of your real-world location on BuildTheEarth servers (TerraPlusMinus).",
+	"description": "A map and minimap of your real world position on BuildTheEarth servers. Teleport, make WorldEdit selections and run commands directly on the map.",
 	"authors": [
 		"Alps BTE"
 	],
@@ -12,6 +12,7 @@
 		"issues": "https://github.com/AlpsBTE/Pantograph/issues"
 	},
 	"license": "MIT",
+	"icon": "assets/pantograph/icon.png",
 	"environment": "client",
 	"entrypoints": {
 		"client": [

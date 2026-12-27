@@ -77,6 +77,11 @@ screen always shows the credit of every source on screen.
 The mod jar contains a simplified outline of both countries, made from swissBOUNDARIES3D (© swisstopo, same terms as
 above). SWISSIMAGE and the Amtliche Vermessung are cut to it.
 
+## Outline of Vienna
+
+The mod jar contains a simplified outline of the city, made from the Verwaltungsgrenzen (VGD) of 1 October 2026 (© BEV,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The city's Stadtplan Grundkarte is cut to it.
+
 ## Country borders
 
 The mod jar contains country borders converted from

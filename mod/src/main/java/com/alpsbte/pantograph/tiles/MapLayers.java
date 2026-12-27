@@ -61,12 +61,13 @@ public final class MapLayers {
 							"© Amtliche Vermessung Schweiz / FL (geodienste.ch)").withShortAttribution("© AV Schweiz / FL")
 							.withMinZoom(15).withOutline(Outline.load("switzerland-liechtenstein")),
 					null),
-			// Vienna's city map (Flächen-Mehrzweckkarte), CC BY 4.0. Only roughly coloured in outside the city. Bounds from
-			// the WMTS capabilities.
+			// Vienna's city map (Flächen-Mehrzweckkarte), CC BY 4.0. Outside the city it is only roughly coloured in, which
+			// would cover the layers below.
 			new MapLayer(VIENNA_MAP, "Stadtplan Grundkarte", "", LayerCategory.MAP, new LayerPlace(List.of("AT"), "Vienna", false),
 					TileSource.of("https://mapsneu.wien.gv.at/wmts/fmzk/pastell/google3857/{z}/{y}/{x}.jpeg", 19,
-							"Datenquelle: Stadt Wien – data.wien.gv.at").withShortAttribution("Stadt Wien"),
-					new GeoBounds(48.10, 16.17, 48.33, 16.58)),
+							"Datenquelle: Stadt Wien – data.wien.gv.at").withShortAttribution("Stadt Wien")
+							.withOutline(Outline.load("vienna")),
+					null),
 			// basemap.at Orthofoto, CC BY 4.0. Bounds from the WMTS capabilities.
 			new MapLayer(BASEMAP_AT, "basemap.at Orthofoto", "30 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("AT"),
 					TileSource.of("https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", 20,

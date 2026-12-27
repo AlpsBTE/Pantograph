@@ -51,6 +51,16 @@ class MapLayersTest {
 		assertFalse(swiss.covers(tileAt(16, 47.269, 11.404)), "Innsbruck");
 	}
 
+	/** Vienna's map is only roughly coloured in around the city. */
+	@Test
+	void viennasMapIsCutToTheCity() {
+		MapLayer vienna = DEFAULTS.get(MapLayers.VIENNA_MAP);
+		assertTrue(vienna.covers(tileAt(16, 48.2082, 16.3738)), "Stephansplatz");
+		assertTrue(vienna.covers(new GeoPos(48.1467, 16.2960)), "Liesing");
+		assertFalse(vienna.covers(tileAt(16, 48.3050, 16.3250)), "Klosterneuburg");
+		assertFalse(vienna.covers(tileAt(16, 48.1400, 16.4750)), "Schwechat");
+	}
+
 	private static TileKey tileAt(int zoom, double lat, double lon) {
 		return TileKey.at(new GeoPos(lat, lon), zoom);
 	}

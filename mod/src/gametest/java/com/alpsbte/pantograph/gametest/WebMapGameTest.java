@@ -11,6 +11,7 @@ import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.server.Selections;
 import com.alpsbte.pantograph.server.ServerChannel;
+import com.alpsbte.pantograph.tiles.MapLayers;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -52,8 +53,8 @@ public final class WebMapGameTest implements FabricClientGameTest {
 			singleplayer.getConnection().waitForChunksRender();
 			context.waitFor(client -> ServerChannel.serverPlugin() != null, 100);
 			this.reload(context, port);
+			TestLayers.show(context, MapLayers.SWISSTOPO, MapLayers.OSM);
 			context.runOnClient(client -> {
-				Pantograph.selectLayer(Pantograph.layers().get(com.alpsbte.pantograph.tiles.MapLayers.OSM));
 				// Other tests change it.
 				Pantograph.config().grid = new PantographConfig.Grid();
 				Pantograph.library().commands.clear();
@@ -101,7 +102,7 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		expect(page.statusCode() == 200 && page.body().contains("main.js")
 				&& page.headers().firstValue("Content-Security-Policy").orElse("").contains("frame-ancestors 'none'"), "the page", page);
 		for (String file : new String[] {"style.css", "main.js", "view.js", "tiles.js", "api.js", "panel.js", "commandtext.js", "sidebar.js", "overlays.js", "tooltip.js", "text.js",
-				"dom.js", "font.ttf", "icon/tooltip_background.png", "icon/tooltip_frame.png",
+				"dom.js", "layers.js", "glyphs.js", "font.ttf", "icon/tooltip_background.png", "icon/tooltip_frame.png",
 				"icon/button.png", "icon/button_highlighted.png", "icon/button_disabled.png", "icon/commands.png",
 				"icon/selection_type.png", "icon/selection_clear.png", "icon/selection_remove_point.png", "icon/undo.png", "icon/redo.png", "icon/zoom_in.png",
 				"icon/zoom_out.png", "icon/center.png", "icon/sidebar.png", "icon/player_arrow.png", "icon/player_dot.png", "icon/logo.png"}) {
@@ -112,11 +113,18 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		JsonObject info = json(this.get(context, "/v1/map/info"));
 		expect(info.getAsJsonArray("layers").size() >= 6 && info.getAsJsonObject("texts").get("menu.pos1").getAsString().equals("Set pos1"),
 				"info: " + info, null);
+		expect(info.get("stack").toString().equals("[{\"id\":\"swisstopo-swissimage\",\"visible\":true},{\"id\":\"osm\",\"visible\":true}]"),
+				"the layers on the game's map: " + info.get("stack"), null);
+		expect(info.getAsJsonObject("places").get("AT").getAsString().contains("osterreich"), "what a country is found by: " + info.get("places"), null);
 		expect(this.get(context, "/v1/map/tiles/osm/1/2/0?page=a&number=1&wanted=x").statusCode() == 400, "a broken list of tiles", null);
 		// Unknown layers, and tiles that don't exist.
 		expect(this.get(context, "/v1/map/tiles/nope/1/0/0").statusCode() == 404, "unknown layer", null);
 		expect(this.get(context, "/v1/map/tiles/osm/1/2/0").statusCode() == 404, "tile outside the map", null);
 		expect(this.get(context, "/v1/map/tiles/osm/40/0/0").statusCode() == 404, "tile too deep", null);
+		// Switzerland's orthophoto ends at the border: nothing in Bregenz, and a tile with both sides is see-through on one.
+		expect(this.get(context, "/v1/map/tiles/swisstopo-swissimage/14/8635/5728").statusCode() == 422, "tile outside the outline", null);
+		HttpResponse<String> border = this.get(context, "/v1/map/tiles/swisstopo-swissimage/9/269/179");
+		expect(border.statusCode() == 200 && border.headers().firstValue("Content-Type").orElse("").equals("image/png"), "tile at the border", null);
 	}
 
 	/** The game tests' own assets add symbols to the font, like a server's resource pack: the letters must stay. */
@@ -243,6 +251,31 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		expect(json(this.post(context, "/v1/map/library/save", change)).get("ok").getAsBoolean(), "changing a command", null);
 		expect(this.post(context, "/v1/map/library/save", change).statusCode() == 409, "changing it again", null);
 		expect(context.computeOnClient(client -> Pantograph.library().commands.size()) == 4, "changed, not added", null);
+
+		// Favourite layers, which the game's menu lists first too.
+		expect(json(this.post(context, "/v1/map/layers/favorite", "{\"id\":\"osm\",\"favorite\":true}")).get("ok").getAsBoolean(), "a favourite layer", null);
+		expect(json(this.get(context, "/v1/map/state")).get("favoriteLayers").toString().equals("[\"osm\"]"), "the favourite layers", null);
+		this.post(context, "/v1/map/layers/favorite", "{\"id\":\"osm\",\"favorite\":false}");
+		expect(context.computeOnClient(client -> Pantograph.config().favoriteLayers.isEmpty()), "no favourite anymore", null);
+		expect(this.post(context, "/v1/map/layers/favorite", "{\"id\":\"nope\",\"favorite\":true}").statusCode() == 404, "an unknown layer", null);
+
+		// What is near for the page's own place: Feldkirch, at the border to Liechtenstein.
+		JsonObject near = json(this.get(context, "/v1/map/layers/near?lat=47.237&lon=9.6&south=47.23&west=9.59&north=47.24&east=9.61"));
+		JsonObject first = near.getAsJsonArray("groups").get(0).getAsJsonObject();
+		JsonObject second = near.getAsJsonArray("groups").get(1).getAsJsonObject();
+		JsonObject third = near.getAsJsonArray("groups").get(2).getAsJsonObject();
+		expect(first.get("title").getAsString().equals("Austria") && first.get("here").getAsBoolean()
+				&& second.get("title").getAsString().equals("Liechtenstein") && !second.get("folded").getAsBoolean()
+				// With the layers it shares with Liechtenstein.
+				&& third.get("title").getAsString().equals("Switzerland") && third.getAsJsonArray("layers").equals(second.getAsJsonArray("layers")),
+				"the places near: " + near, null);
+		expect(near.getAsJsonArray("covering").toString().contains("basemap-at-orthofoto") && !near.getAsJsonArray("showing").toString().contains("swisstopo"),
+				"what has imagery there: " + near, null);
+		// Half a kilometre from Switzerland, whose orthophoto is cut at the border.
+		near = json(this.get(context, "/v1/map/layers/near?lat=47.27&lon=9.54&south=47.26&west=9.53&north=47.28&east=9.55"));
+		expect(!near.getAsJsonArray("covering").toString().contains("swisstopo-swissimage")
+				&& near.getAsJsonArray("showing").toString().contains("swisstopo-swissimage"), "imagery across the border: " + near, null);
+		expect(this.get(context, "/v1/map/layers/near?lat=x").statusCode() == 400, "a broken place", null);
 
 		// Else a page could save any command to run it.
 		HttpResponse<String> other = this.post(context, "/v1/map/library/save", "{\"kind\":\"command\",\"name\":\"\",\"text\":\"/time set day\",\"favorite\":false}");

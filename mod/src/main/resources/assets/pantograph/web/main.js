@@ -6,7 +6,8 @@ import {CommandPanel} from './panel.js';
 import {patternOf} from './commandtext.js';
 import {el, setTip} from './dom.js';
 import {setMapTip} from './tooltip.js';
-import {Settings, section} from './sidebar.js';
+import {Layers} from './layers.js';
+import {Settings} from './sidebar.js';
 import {BlockGeometry, JourneyMapRegions, drawGrid} from './overlays.js';
 import {drawText, layoutText, onTextLoaded, setFontRevision, textElements} from './text.js';
 
@@ -36,7 +37,6 @@ let info = null;
 let state = {players: []};
 /** null while the game answers, else the text saying what's wrong. */
 let problem = null;
-let layer = null;
 let view = null;
 let follow = true;
 /** The player's position on screen eases between the game's reports: {from, to, at}. */
@@ -77,7 +77,9 @@ function redraw() {
 }
 
 const tiles = new TileStore(redraw);
-const panel = new CommandPanel($('panel'), text, act);
+// There is only room for one panel.
+const panel = new CommandPanel($('panel'), text, act, () => layers.close());
+const layers = new Layers($('layers'), $('layer-panel'), text, act, redraw, () => panel.close());
 const settings = new Settings($('settings'), act);
 const journeyMap = new JourneyMapRegions(redraw);
 onTextLoaded(() => {
@@ -105,8 +107,8 @@ function draw() {
 
 	context.fillStyle = '#ddd8d0';
 	context.fillRect(0, 0, width, height);
-	const fallback = info.layers.find(other => other.id === layer.fallback);
-	const shown = tiles.draw(context, view, layer, fallback);
+	const shown = tiles.draw(context, view, layers.visible);
+	layers.look(view, player);
 
 	const geometry = state.blocks && new BlockGeometry(view, state.blocks);
 	if (geometry && state.journeyMap) {
@@ -124,8 +126,7 @@ function draw() {
 		drawPin(menuTarget);
 	}
 	updateScale();
-	const credits = [layer, fallback].filter(other => shown.has(other) || other === layer && shown.size === 0);
-	setText($('credits'), credits.map(other => other.attribution).filter(Boolean).join(' | '));
+	setText($('credits'), [...new Set(shown.map(layer => layer.attribution).filter(Boolean))].join(' | '));
 	$('center').setAttribute('aria-pressed', follow);
 }
 
@@ -349,6 +350,7 @@ async function poll() {
 	setAvailable($('selection-remove-point'), text('map.selection_remove_point'), state.removePoint, 'Backspace');
 	panel.update(state);
 	settings.update(state.settings);
+	layers.update(state);
 	if (!state.journeyMap && journeyMap.folder) {
 		journeyMap.clear();
 	}
@@ -377,7 +379,7 @@ function updateNotice() {
 	}
 }
 
-/** Between the buttons of the top row; if it doesn't fit there, below them (and the panel). */
+/** Between the buttons of the top row; if it doesn't fit there, below them (and an open panel). */
 function placeNotice(element) {
 	const left = $('redo').getBoundingClientRect().right + NOTICE_GAP;
 	const right = $('sidebar-toggle').getBoundingClientRect().left - NOTICE_GAP;
@@ -385,7 +387,7 @@ function placeNotice(element) {
 	const fits = width <= right - left;
 	const x = (innerWidth - width) / 2;
 	element.style.left = `${Math.round(fits ? Math.max(left, Math.min(x, right - width)) : Math.max(0, x))}px`;
-	const under = panel.isOpen ? $('panel') : $('toolbar');
+	const under = panel.isOpen ? $('panel') : layers.isOpen ? $('layer-panel') : $('toolbar');
 	element.style.top = fits ? '' : `${under.getBoundingClientRect().bottom + NOTICE_GAP / 2}px`;
 }
 
@@ -414,28 +416,7 @@ function start(newInfo) {
 	}
 	tiles.clear();
 	settings.revision = null;
-	// The page has its own layer: another screen may want another map.
-	const wanted = localStorage.getItem('layer') ?? info.layer;
-	layer = info.layers.find(other => other.id === wanted) ?? info.layers[0];
-	showLayers();
-}
-
-function showLayers() {
-	const layers = info.layers.map(other => {
-		const button = el('button', {className: 'layer'}, other.name, other.description ? el('small', {}, other.description) : null);
-		button.setAttribute('role', 'radio');
-		button.setAttribute('aria-checked', other === layer);
-		button.onclick = () => {
-			layer = other;
-			localStorage.setItem('layer', layer.id);
-			showLayers();
-			redraw();
-		};
-		return button;
-	});
-	const [title, body] = section('layer', text('sidebar.layer'), ...layers);
-	body.setAttribute('role', 'radiogroup');
-	$('layers').replaceChildren(title, body);
+	layers.start(info);
 }
 
 /** Runs something in the game. How it went is shown by the game's own notice, which comes with the state; or why it couldn't. */
@@ -741,6 +722,7 @@ $('center').onclick = () => {
 	redraw();
 };
 $('sidebar-toggle').onclick = () => {
+	layers.close();
 	$('sidebar').hidden = !$('sidebar').hidden;
 	document.body.classList.toggle('sidebar-open', !$('sidebar').hidden);
 };
@@ -748,9 +730,14 @@ $('sidebar-toggle').onclick = () => {
 document.addEventListener('keydown', event => {
 	const ctrl = event.ctrlKey || event.metaKey;
 	if (event.key === 'Escape') {
+		if (layers.cancelDrag()) {
+			return;
+		}
 		if (press || !$('menu').hidden) {
 			cancelPress();
 			closeMenu();
+		} else if (layers.isOpen) {
+			layers.close();
 		} else if (panel.isOpen) {
 			panel.back();
 		}

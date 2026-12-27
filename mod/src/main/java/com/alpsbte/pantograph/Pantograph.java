@@ -11,6 +11,8 @@ import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.map.MapScreen;
 import com.alpsbte.pantograph.minimap.Minimap;
 import com.alpsbte.pantograph.server.ServerChannel;
+import com.alpsbte.pantograph.tiles.Countries;
+import com.alpsbte.pantograph.tiles.LayerStack;
 import com.alpsbte.pantograph.tiles.MapLayer;
 import com.alpsbte.pantograph.tiles.MapLayers;
 import com.alpsbte.pantograph.tiles.TileDiskCache;
@@ -18,8 +20,11 @@ import com.alpsbte.pantograph.tiles.TileSource;
 import com.alpsbte.pantograph.tiles.TileTextures;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -53,17 +58,16 @@ public final class Pantograph implements ClientModInitializer {
 	private static PantographConfig config;
 	private static CommandLibrary library;
 	private static MapLayers layers;
+	private static LayerStack layerStack;
 	/**
-	 * Tile textures per layer id, created when a layer is first drawn. Only the selected layer and its
-	 * fallback are kept; all are closed on disconnect and config reload.
+	 * Tile textures per layer id, created when a layer is first drawn. Only those of layers that are shown are
+	 * kept; all are closed on disconnect and config reload.
 	 */
 	private static final Map<String, TileTextures> tiles = new HashMap<>();
 
 	@Override
 	public void onInitializeClient() {
-		config = PantographConfig.load(configFile());
-		layers = MapLayers.from(config);
-		library = CommandLibrary.load(libraryFile());
+		loadConfig();
 
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 		openMapKey = KeyMappingHelper.registerKeyMapping(
@@ -111,7 +115,7 @@ public final class Pantograph implements ClientModInitializer {
 
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) -> PantographCommand.register(dispatcher));
 
-		LOGGER.info("Pantograph {} loaded, map layer {}", VERSION, layer().id());
+		LOGGER.info("Pantograph {} loaded, map layers {}", VERSION, layerStack.visible().stream().map(MapLayer::id).toList());
 	}
 
 	public static KeyMapping openMapKey() {
@@ -139,35 +143,49 @@ public final class Pantograph implements ClientModInitializer {
 		library.save(libraryFile());
 	}
 
+	/** The layers there are to choose from. */
 	public static MapLayers layers() {
 		return layers;
 	}
 
-	/** The selected map layer. */
-	public static MapLayer layer() {
-		return layers.get(config.layer);
+	/** The layers on the map. Every change is saved right away. */
+	public static LayerStack layerStack() {
+		return layerStack;
 	}
 
-	/** Selects a map layer and saves the choice. Frees the textures of layers no longer shown. */
-	public static void selectLayer(MapLayer layer) {
-		if (layer.id().equals(config.layer)) {
-			return;
+	public static boolean isFavorite(MapLayer layer) {
+		return config.favoriteLayers.contains(layer.id());
+	}
+
+	/** Favourites are also listed at the top of the menu that adds layers. */
+	public static void setFavorite(MapLayer layer, boolean favorite) {
+		if (favorite != isFavorite(layer)) {
+			if (favorite) {
+				config.favoriteLayers.add(layer.id());
+			} else {
+				config.favoriteLayers.removeIf(layer.id()::equals);
+			}
+			saveConfig();
 		}
-		config.layer = layer.id();
+	}
+
+	/** Saves the layers on the map, and frees the textures of those no longer shown. */
+	private static void layersChanged() {
+		config.layers = layerStack.toConfig();
 		saveConfig();
-		MapLayer fallback = layers.fallbackOf(layer);
+		Set<String> shown = layerStack.visible().stream().map(MapLayer::id).collect(Collectors.toSet());
 		tiles.entrySet().removeIf(entry -> {
-			boolean keep = entry.getKey().equals(layer.id()) || (fallback != null && entry.getKey().equals(fallback.id()));
-			if (!keep) {
+			boolean unused = !shown.contains(entry.getKey());
+			if (unused) {
 				entry.getValue().close();
 			}
-			return !keep;
+			return unused;
 		});
 	}
 
-	/** The tile textures of the selected layer if the map was opened in this session, else null. */
-	public static TileTextures tilesIfLoaded() {
-		return tiles.get(layer().id());
+	/** The tile textures of the layers drawn in this session. */
+	public static Collection<TileTextures> loadedTiles() {
+		return tiles.values();
 	}
 
 	/** The tile textures of a layer, created on first use. */
@@ -190,15 +208,21 @@ public final class Pantograph implements ClientModInitializer {
 
 	/** Reads the config file again and re-resolves the projection for the current server. */
 	public static void reloadConfig(Minecraft client) {
-		config = PantographConfig.load(configFile());
-		layers = MapLayers.from(config);
-		library = CommandLibrary.load(libraryFile());
+		loadConfig();
 		closeTiles();
 		BrowserBridge.closeTiles();
 		BrowserBridge.configure(config.browser);
 		if (client.getConnection() != null) {
 			ProjectionContext.resolve(client, config);
 		}
+	}
+
+	private static void loadConfig() {
+		config = PantographConfig.load(configFile());
+		layers = MapLayers.from(config);
+		Countries.preload(layers.countries());
+		layerStack = LayerStack.from(config, layers, Pantograph::layersChanged);
+		library = CommandLibrary.load(libraryFile());
 	}
 
 	private static void closeTiles() {

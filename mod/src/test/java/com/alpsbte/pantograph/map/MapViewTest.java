@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.alpsbte.pantograph.projection.GeoPos;
+import com.alpsbte.pantograph.tiles.Mercator;
 import org.junit.jupiter.api.Test;
 
 class MapViewTest {
@@ -95,6 +96,6 @@ class MapViewTest {
 		MapView view = new MapView(2, 0, 21);
 		view.setViewport(800, 600);
 		view.setCenter(new GeoPos(89.9, 0));
-		assertEquals(MapView.MAX_LATITUDE, view.center().lat(), 1e-6);
+		assertEquals(Mercator.MAX_LATITUDE, view.center().lat(), 1e-6);
 	}
 }

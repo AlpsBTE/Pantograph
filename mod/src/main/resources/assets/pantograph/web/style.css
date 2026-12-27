@@ -101,8 +101,8 @@ button img { width: 22px; height: 22px; image-rendering: pixelated; transform: t
 #sidebar button { border: 0; border-radius: 0; background: none; }
 #sidebar .section-title { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 10px; background: var(--header); border-bottom: 2px solid var(--separator); }
 #sidebar .section-title:hover { background: #293039; }
-.section-title::before { content: ""; width: 0; border: 5px solid transparent; border-left: 7px solid var(--text-dim); border-right: 0; margin: 0 2px; }
-.section-title[aria-expanded=true]::before { border: 5px solid transparent; border-top: 7px solid var(--text-dim); border-bottom: 0; margin: 0; }
+:is(.section-title, .fold)::before { content: ""; width: 0; border: 5px solid transparent; border-left: 7px solid var(--text-dim); border-right: 0; margin: 0 2px; }
+:is(.section-title, .fold)[aria-expanded=true]::before { border: 5px solid transparent; border-top: 7px solid var(--text-dim); border-bottom: 0; margin: 0; }
 .section { padding: 6px 0; }
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 36px; padding: 0 12px 0 16px; color: #e0e0e0; text-align: left; }
 #sidebar button.setting:hover .check, #sidebar .step:hover { background: var(--control-hover); }
@@ -117,12 +117,35 @@ button img { width: 22px; height: 22px; image-rendering: pixelated; transform: t
 #sidebar .corner:hover { background: #8a9098; }
 #sidebar .corner[aria-pressed=true] { background: var(--accent); }
 .info { padding: 4px 12px 4px 16px; color: var(--text-dim); }
-.layer { display: block; width: 100%; padding: 5px 10px 5px 32px; position: relative; text-align: left; color: #d0d0d0; }
-#sidebar .layer:hover { background: rgba(255, 255, 255, .19); }
-.layer small { display: block; font-size: inherit; color: #8a8f96; }
-.layer::before { content: ""; position: absolute; left: 12px; top: 9px; width: 12px; height: 12px; border: 2px solid #b0b5bc; border-radius: 50%; }
-.layer[aria-checked=true] { color: #fff; }
-.layer[aria-checked=true]::before { border-color: var(--accent); background: var(--accent); background-clip: content-box; padding: 2px; }
+#sidebar .add { display: flex; align-items: center; justify-content: center; gap: 8px; width: calc(100% - 24px); height: 32px; margin: 0 12px 6px; background: var(--control); border: 2px solid var(--border); }
+#sidebar .add:hover { background: var(--control-hover); }
+#sidebar .add[aria-expanded=true] { background: var(--selected); }
+.layer { display: flex; height: 48px; position: relative; color: #fff; }
+.layer:hover { background: rgba(255, 255, 255, .19); }
+.layer.off { color: #80858c; }
+.layer .toggle { display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; padding: 0; text-align: left; }
+.layer .grip { padding: 17px 6px 17px 8px; color: var(--text-disabled); cursor: grab; touch-action: none; }
+.layer .eye { padding: 17px 6px 17px 0; color: #e0e0e0; }
+.layer :is(.grip, .eye) { display: flex; }
+.layer.dragged { z-index: 1; background: var(--selected); }
+.layer.dragged .grip { color: #fff; }
+.layer [aria-checked=false] .eye { color: inherit; }
+/* What a layer is, here and in the menu that adds them: LayerPainter in the mod. */
+.picture { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-right: 8px; color: var(--text-dim); background: var(--control); border: 2px solid var(--separator); }
+.picture:has(canvas) { border-color: #000; }
+.picture > * { grid-area: 1 / 1; }
+.picture canvas { width: 32px; height: 32px; }
+.picture .glyph { height: auto; width: 18px; }
+.name { flex: 1; min-width: 0; text-align: left; }
+.name .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name small { display: flex; flex-wrap: wrap; height: 20px; overflow: hidden; white-space: nowrap; font-size: inherit; color: var(--text-dim); }
+.name small span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.name small span + span::before { content: "\00a0· "; white-space: pre; }
+.layer.off small { color: var(--text-disabled); }
+.layer .remove { flex: none; width: 28px; padding: 0; color: var(--text-disabled); }
+.layer:hover .remove { color: var(--text-dim); }
+.layer .remove:is(:hover, :focus-visible) { color: #e05050; }
+.section > .empty { padding: 12px; color: var(--text-dim); text-align: center; }
 
 #menu { position: fixed; min-width: 220px; max-width: 480px; padding: 4px; }
 #menu .title { padding: 4px 8px 6px; color: var(--text-dim); border-bottom: 2px solid var(--separator); margin-bottom: 4px; }
@@ -142,17 +165,36 @@ button img { width: 22px; height: 22px; image-rendering: pixelated; transform: t
 
 #menu .block-icon { margin: 0 16px 4px 0; zoom: .5; vertical-align: middle; }
 
-/* The WorldEdit panel: CommandPanel and ItemList in the mod */
-#panel { position: fixed; top: 56px; left: 56px; width: min(840px, 100% - 64px); height: min(500px, 100% - 104px); display: flex; flex-direction: column; }
+/* The WorldEdit panel and the menu that adds layers: CommandPanel, LayerPanel and ItemList in the mod */
+#panel, #layer-panel { position: fixed; top: 56px; display: flex; flex-direction: column; }
+#panel { left: 56px; width: min(840px, 100% - 64px); height: min(500px, 100% - 104px); }
+#layer-panel { right: 356px; width: min(560px, 100% - 412px); height: min(620px, 100% - 104px); }
+#layer-panel .top { background: var(--header); border-bottom: 2px solid var(--separator); }
+#layer-panel .row { padding: 10px 6px 0 10px; }
+#layer-panel .close { width: 32px; height: 32px; flex: none; color: var(--text-dim); }
+#layer-panel .close:is(:hover, :focus-visible) { background: #293039; color: #fff; }
+#layer-panel .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 10px; }
+#layer-panel .chips button { height: 28px; padding: 0 8px; color: #e0e0e0; background: var(--control); border: 2px solid var(--border); }
+#layer-panel .chips button:hover { background: var(--control-hover); color: #fff; }
+#layer-panel .chips button[aria-pressed=true] { background: var(--selected); border-color: var(--accent); color: #fff; }
+#layer-panel .list { margin: 0; }
+.group { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; color: var(--text-dim); background: var(--header); }
+.group .note { margin-left: auto; }
+.group .here { color: var(--accent); }
+.group.fold { color: #e0e0e0; background: none; cursor: pointer; }
+.group.fold[aria-expanded=true] { color: var(--text-dim); background: var(--header); }
+.group.fold .note { color: var(--text-disabled); }
+.group.fold:hover, .group.fold.highlighted { background: #293039; }
+#layer-panel .nothing { padding: 6px 10px; }
 .sidebar-open #panel { width: min(840px, 100% - 412px); }
-#panel button { background: none; border: 0; border-radius: 0; padding: 0; }
-#panel .tabs { display: flex; background: var(--header); border-bottom: 2px solid var(--separator); }
+:is(#panel, #layer-panel) button { background: none; border: 0; border-radius: 0; padding: 0; }
+.tabs { display: flex; background: var(--header); border-bottom: 2px solid var(--separator); }
 #panel .tabs button { padding: 8px 16px; color: var(--text-dim); border-bottom: 3px solid transparent; margin-bottom: -2px; }
 #panel .tabs button:hover { background: #293039; }
 #panel .tabs button[aria-pressed=true] { color: #fff; background: var(--background); border-color: var(--accent); }
-#panel .tabs .close { margin-left: auto; }
-#panel .dim, #panel .detail { color: var(--text-dim); }
-#panel .empty { padding: 12px; }
+.tabs .close { margin-left: auto; }
+:is(#panel, #layer-panel) .dim, #panel .detail { color: var(--text-dim); }
+:is(#panel, #layer-panel) .empty { padding: 12px; }
 .run { display: flex; flex: 1; min-height: 0; }
 .operations { width: 168px; flex: none; border-right: 2px solid var(--separator); overflow: auto; }
 .operations .dim { padding: 8px 12px 4px; }
@@ -176,17 +218,21 @@ button img { width: 22px; height: 22px; image-rendering: pixelated; transform: t
 .item .title { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 30%; }
 .item .title:has(+ .detail:not(:empty)) { min-width: min(50%, max-content); }
 .item .detail { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+#layer-panel .item { height: 48px; contain-intrinsic-height: 48px; }
+#layer-panel .item .star { width: 28px; }
+#layer-panel .item > .glyph { margin: 0 6px 0 2px; }
+#layer-panel .added > .glyph { color: var(--accent); }
 .block-icon { display: inline-block; flex: none; width: 32px; height: 32px; image-rendering: pixelated; }
 #panel .action { width: 28px; height: 32px; flex: none; color: var(--text-dim); }
 #panel .action:hover { background: var(--control-hover); color: #fff; }
 #panel .action.go:not(.unavailable) { color: #70d070; }
 #panel .action.go.unavailable { color: var(--text-disabled); }
 #panel .action.danger:hover, #panel .danger.armed { color: #e05050; }
-#panel .star { color: #4a5058; width: 20px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
-.glyph { width: 14px; height: 14px; fill: currentColor; shape-rendering: crispEdges; vertical-align: middle; }
+:is(#panel, #layer-panel) .star { color: #4a5058; width: 20px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.glyph { flex: none; width: auto; height: 14px; fill: currentColor; shape-rendering: crispEdges; vertical-align: middle; }
 #panel .primary .glyph { margin: -3px 8px 0 0; }
-#panel .star:hover { color: #8a9098; }
-#panel .star.on { color: #ffc83d; }
+:is(#panel, #layer-panel) .star:hover { color: #8a9098; }
+:is(#panel, #layer-panel) .star.on { color: #ffc83d; }
 #panel .star.saved:not(.on) { color: #e0e0e0; }
 #panel .button { min-width: 32px; height: 32px; padding: 0 12px; flex: none; background: var(--control); border: 2px solid var(--border); }
 #panel .button.star { width: 32px; padding: 0; }

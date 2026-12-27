@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.alpsbte.pantograph.config.PantographConfig;
+import com.alpsbte.pantograph.projection.GeoPos;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MapLayersTest {
@@ -30,12 +32,8 @@ class MapLayersTest {
 		MapLayer austria = DEFAULTS.get(MapLayers.BASEMAP_AT);
 		TileKey vienna = new TileKey(16, 35748, 22724);
 		assertTrue(austria.covers(vienna));
-		assertTrue(austria.coversFully(vienna));
-
-		// Zoom 2 tile with all of Europe: touches Austria, but isn't inside it.
-		TileKey europe = new TileKey(2, 2, 1);
-		assertTrue(austria.covers(europe));
-		assertFalse(austria.coversFully(europe));
+		// Zoom 2 tile with all of Europe.
+		assertTrue(austria.covers(new TileKey(2, 2, 1)));
 
 		// New York.
 		TileKey newYork = new TileKey(12, 1206, 1539);
@@ -43,10 +41,41 @@ class MapLayersTest {
 		assertTrue(DEFAULTS.get(MapLayers.SENTINEL_2).covers(newYork));
 	}
 
+	/** SWISSIMAGE has a coarse satellite image around Switzerland, which must not cover Austria's orthophoto. */
 	@Test
-	void fallbacks() {
-		assertEquals(MapLayers.SENTINEL_2, DEFAULTS.fallbackOf(DEFAULTS.get(MapLayers.SWISSTOPO)).id());
-		assertNull(DEFAULTS.fallbackOf(DEFAULTS.get(MapLayers.OSM)));
+	void swissOrthophotoIsCutToItsArea() {
+		MapLayer swiss = DEFAULTS.get(MapLayers.SWISSTOPO);
+		assertTrue(swiss.covers(tileAt(16, 46.948, 7.447)), "Bern");
+		assertTrue(swiss.covers(tileAt(16, 47.141, 9.522)), "Vaduz");
+		assertFalse(swiss.covers(tileAt(16, 47.503, 9.747)), "Bregenz, within the rectangle around Switzerland");
+		assertFalse(swiss.covers(tileAt(16, 47.269, 11.404)), "Innsbruck");
+	}
+
+	private static TileKey tileAt(int zoom, double lat, double lon) {
+		return TileKey.at(new GeoPos(lat, lon), zoom);
+	}
+
+	/** One with an outline ends there; the borders of the others aren't as exact. */
+	@Test
+	void places() {
+		GeoPos bangs = new GeoPos(47.27, 9.54);
+		MapLayer photo = DEFAULTS.get(MapLayers.SWISSTOPO);
+		assertFalse(photo.covers(bangs), "a few hundred metres into Austria");
+		assertTrue(photo.isWithin(bangs, 1));
+		assertTrue(DEFAULTS.get(MapLayers.SWISSTOPO_MAP).covers(bangs));
+		assertTrue(DEFAULTS.get(MapLayers.BASEMAP_AT).covers(bangs));
+		assertFalse(DEFAULTS.get(MapLayers.SWISSTOPO_MAP).covers(new GeoPos(47.503, 9.747)), "Bregenz");
+		assertTrue(DEFAULTS.get(MapLayers.OSM).covers(bangs));
+	}
+
+	/** Without its own bounds, those of the outline. */
+	@Test
+	void boundsOfTheOutline() {
+		GeoBounds bounds = DEFAULTS.get(MapLayers.SWISSTOPO).bounds();
+		assertEquals(45.817, bounds.minLat(), 1e-3);
+		assertEquals(5.9546, bounds.minLon(), 1e-3);
+		assertEquals(47.8094, bounds.maxLat(), 1e-3);
+		assertEquals(10.4933, bounds.maxLon(), 1e-3);
 	}
 
 	@Test
@@ -59,12 +88,25 @@ class MapLayersTest {
 		assertFalse(DEFAULTS.get(MapLayers.SENTINEL_2).source().whiteIsNoData());
 	}
 
+	/** A white roof or car is part of the photo; "no data" is a large white area. */
 	@Test
-	void nationalMapsFallBackToOsm() {
+	void onlyMuchWhiteIsNoData() {
+		assertEquals(0, clearedPixels(9), "just under 1 %");
+		assertEquals(10, clearedPixels(10));
+		assertEquals(1000, clearedPixels(1000));
+	}
+
+	/** How many pixels of a 100 × 10 tile are made transparent if the first ones are white. */
+	private static int clearedPixels(int white) {
+		int[] cleared = {0};
+		TileDownloader.clearNoDataWhite(100, 10, (x, y) -> y * 100 + x < white ? 0xFFFFFFFF : 0xFF405060, (x, y) -> cleared[0]++);
+		return cleared[0];
+	}
+
+	@Test
+	void nationalMaps() {
 		MapLayer swiss = DEFAULTS.get(MapLayers.SWISSTOPO_MAP);
 		MapLayer austria = DEFAULTS.get(MapLayers.BASEMAP_AT_MAP);
-		assertEquals(MapLayers.OSM, DEFAULTS.fallbackOf(swiss).id());
-		assertEquals(MapLayers.OSM, DEFAULTS.fallbackOf(austria).id());
 		assertTrue(swiss.source().whiteTileIsMissing());
 		assertFalse(swiss.source().whiteIsNoData(), "white inside a map tile is content");
 		assertFalse(austria.source().whiteIsNoData());
@@ -89,9 +131,9 @@ class MapLayersTest {
 	}
 
 	@Test
-	void unknownLayerIsOsm() {
-		assertEquals(MapLayers.OSM, DEFAULTS.get("removed-layer").id());
-		assertEquals(MapLayers.OSM, DEFAULTS.get(null).id());
+	void unknownLayers() {
+		assertNull(DEFAULTS.get("removed-layer"));
+		assertNull(DEFAULTS.get(null));
 	}
 
 	@Test
@@ -102,7 +144,9 @@ class MapLayersTest {
 		topo.name = "Topo";
 		topo.url = "https://example.org/{z}/{x}/{y}.png";
 		topo.bounds = new double[] {45, 5, 48, 11};
-		topo.fallback = MapLayers.OSM;
+		topo.category = LayerCategory.MAP;
+		topo.countries = List.of("fr", "Italy");
+		topo.area = "Savoie";
 		PantographConfig.CustomLayer osm = new PantographConfig.CustomLayer();
 		osm.id = MapLayers.OSM;
 		osm.url = "https://tiles.example.org/{z}/{x}/{y}.png";
@@ -115,6 +159,10 @@ class MapLayersTest {
 		MapLayers layers = MapLayers.from(config);
 		assertEquals(MapLayers.BUILT_IN.size() + 1, layers.all().size(), "built-in + topo, OSM replaced, broken ignored");
 		assertEquals(new GeoBounds(45, 5, 48, 11), layers.get("topo").bounds());
+		assertEquals(LayerCategory.MAP, layers.get("topo").category());
+		assertEquals(new LayerPlace(List.of("FR"), "Savoie", false), layers.get("topo").place(), "without what is no code");
+		assertEquals(LayerPlace.UNKNOWN, layers.get(MapLayers.OSM).place());
+		assertEquals(LayerCategory.OTHER, layers.get(MapLayers.OSM).category(), "without a category");
 		assertEquals("https://tiles.example.org/{z}/{x}/{y}.png", layers.get(MapLayers.OSM).source().urlTemplate());
 		assertEquals(MapLayers.OSM, layers.all().getFirst().id(), "a replaced layer keeps its place");
 	}

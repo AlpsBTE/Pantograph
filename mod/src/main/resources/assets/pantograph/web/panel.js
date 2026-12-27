@@ -2,34 +2,12 @@
 // Commands and Patterns hold the saved ones, which are the game's own.
 import {get, image, post} from './api.js';
 import {el, setTip} from './dom.js';
+import {glyph, star} from './glyphs.js';
 import {abbreviate, displayName, elementEnd, elementStart, favoritesFirst, firstBlock, isBlankCommand, matches, patternOf, wordStart}
 	from './commandtext.js';
 
 const DELETE_CONFIRM_MILLIS = 3000;
 const TABS = ['run', 'commands', 'patterns'];
-
-/** The mod's 7×7 glyphs, '#' = pixel, by rows. */
-const GLYPHS = {
-	star: '...#... ..###.. ####### .#####. ..###.. .##.##. ##...##',
-	run: '.#..... .##.... .###... .####.. .###... .##.... .#.....',
-	edit: '.....## ....### ...###. ..###.. .###... ###.... ##.....',
-	delete: '#.....# .#...#. ..#.#.. ...#... ..#.#.. .#...#. #.....#',
-	plus: '...#... ...#... ...#... ####### ...#... ...#... ...#...',
-	back: '...#... ..#.... .#..... ####### .#..... ..#.... ...#...'
-};
-
-const SVG = 'http://www.w3.org/2000/svg';
-
-/** A glyph in the text's colour. */
-function glyph(name) {
-	const svg = document.createElementNS(SVG, 'svg');
-	svg.setAttribute('viewBox', '0 0 7 7');
-	svg.setAttribute('class', 'glyph');
-	const path = document.createElementNS(SVG, 'path');
-	path.setAttribute('d', GLYPHS[name].split(' ').flatMap((row, y) => [...row].map((pixel, x) => pixel === '#' ? `M${x} ${y}h1v1h-1z` : '')).join(''));
-	svg.append(path);
-	return svg;
-}
 
 /** The game's blocks and their icons, asked for once. */
 class Blocks {
@@ -114,9 +92,11 @@ export class CommandPanel {
 	 * @param element where to show it
 	 * @param text    looks up one of the game's texts
 	 * @param act     sends something to the game and shows if it fails
+	 * @param onOpen  called when it opens
 	 */
-	constructor(element, text, act) {
+	constructor(element, text, act, onOpen) {
 		this.element = element;
+		this.onOpen = onOpen;
 		this.text = (key, value) => text(`commands.${key}`).replace('%s', () => value);
 		this.act = act;
 		this.pattern = this.#field();
@@ -144,6 +124,7 @@ export class CommandPanel {
 	}
 
 	open(tab) {
+		this.onOpen();
 		this.element.hidden = false;
 		this.#switchTab(tab);
 		this.#loadBlocks();
@@ -278,10 +259,6 @@ export class CommandPanel {
 		const button = el('button', {className: `button ${className}`, title: reason ?? tooltip, onclick: () => reason ?? onclick()}, label);
 		button.setAttribute('aria-disabled', reason !== null);
 		return button;
-	}
-
-	#star(favorite, title, onclick) {
-		return el('button', {className: favorite ? 'star on' : 'star', title, onclick}, glyph('star'));
 	}
 
 	// Run
@@ -521,15 +498,15 @@ export class CommandPanel {
 				{reason: blank ? this.text('needs_pattern') : null, tooltip: this.text('save_command.tooltip')}),
 			this.#button(this.text('run'), () => this.#runComposed(),
 				{reason: this.#runReason(), tooltip: [this.text('run.tooltip', command), hint].filter(Boolean).join('\n'), className: 'primary'}));
-		const star = this.#star(saved?.favorite, saved ? this.text('saved_pattern', displayName(saved)) : this.text('save_pattern'), () => {
+		const saveStar = star(saved?.favorite, saved ? this.text('saved_pattern', displayName(saved)) : this.text('save_pattern'), () => {
 			if (!blank) {
 				this.#edit('pattern', saved ?? null, saved ?? {name: '', text: this.pattern.value.trim(), favorite: false}, 'run');
 			}
 		});
-		star.classList.toggle('saved', Boolean(saved));
-		star.classList.add('button');
-		star.setAttribute('aria-disabled', blank);
-		this.saveStar.replaceChildren(star);
+		saveStar.classList.toggle('saved', Boolean(saved));
+		saveStar.classList.add('button');
+		saveStar.setAttribute('aria-disabled', blank);
+		this.saveStar.replaceChildren(saveStar);
 	}
 
 	/** Asks the game whether the editor's command can be run. */
@@ -671,11 +648,8 @@ export class CommandPanel {
 	}
 
 	#item({title, detail = '', pattern, tooltip = title, kind = null, item = null, selected = false, pick, actions = []}) {
-		const star = item && this.#star(item.favorite, this.text(item.favorite ? 'unfavorite' : 'favorite'), event => {
-			event.stopPropagation();
-			this.#toggleFavorite(kind, item);
-		});
-		const row = el('div', {className: 'item', title: tooltip, onclick: pick}, star, this.blocks.icon(pattern),
+		const favorite = item && star(item.favorite, this.text(item.favorite ? 'unfavorite' : 'favorite'), () => this.#toggleFavorite(kind, item));
+		const row = el('div', {className: 'item', title: tooltip, onclick: pick}, favorite, this.blocks.icon(pattern),
 			el('span', {className: 'title'}, title), el('span', {className: 'detail'}, detail), ...actions);
 		row.classList.toggle('selected', selected);
 		return row;

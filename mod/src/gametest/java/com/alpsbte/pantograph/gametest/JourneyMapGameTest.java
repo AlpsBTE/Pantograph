@@ -7,7 +7,6 @@ import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.map.MapScreen;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.tiles.MapLayers;
-import com.alpsbte.pantograph.tiles.TileTextures;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.Locale;
 import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
@@ -43,8 +42,8 @@ public final class JourneyMapGameTest implements FabricClientGameTest {
 			singleplayer.getServer().runCommand("gamemode creative @a");
 			singleplayer.getServer().runCommand(String.format(Locale.ROOT, "tp @a %.2f ~ %.2f 45 0", xz[0], xz[1]));
 			singleplayer.getConnection().waitForChunksRender();
+			TestLayers.show(context, MapLayers.OSM);
 			context.runOnClient(client -> {
-				Pantograph.selectLayer(Pantograph.layers().get(MapLayers.OSM));
 				Pantograph.config().journeyMap.show = false;
 				Pantograph.config().journeyMap.opacity = 80;
 				Pantograph.config().journeyMap.type = com.alpsbte.pantograph.config.PantographConfig.JourneyMap.MapType.DAY;
@@ -55,10 +54,7 @@ public final class JourneyMapGameTest implements FabricClientGameTest {
 			context.getInput().setCursorPos(300, 300);
 			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_N));
 			context.waitForScreen(MapScreen.class);
-			context.waitFor(client -> {
-				TileTextures tiles = Pantograph.tilesIfLoaded();
-				return tiles != null && tiles.loadedCount() > 0 && tiles.queuedDownloads() == 0;
-			}, 20 * 60);
+			TestLayers.waitForTiles(context);
 
 			// The JourneyMap section, right under the layers. The test window is small: collapse the layers first,
 			// then the section's first row is its toggle.

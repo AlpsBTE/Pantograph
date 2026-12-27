@@ -35,6 +35,8 @@ public final class TileDownloader implements AutoCloseable {
 
 	/** Smallest value of all three channels for a pixel to count as "no data" white. */
 	static final int NO_DATA_WHITE_MIN = 245;
+	/** Fewer white pixels than this part of a tile aren't "no data", but roofs, cars or road markings. */
+	static final double NO_DATA_MIN_PART = 0.01;
 
 	/** A tile not asked for again within this time is no longer on screen. */
 	private static final long WANTED_WINDOW_NANOS = Duration.ofMillis(1500).toNanos();
@@ -74,12 +76,17 @@ public final class TileDownloader implements AutoCloseable {
 		record Dropped(TileDownloader origin, TileKey key) implements Delivery {}
 	}
 
+	/** Shared, as each has a thread of its own, and every layer in a list has a downloader for its picture. */
+	private static final HttpClient HTTP = HttpClient.newBuilder()
+			.connectTimeout(Duration.ofSeconds(10))
+			.followRedirects(HttpClient.Redirect.NORMAL)
+			.build();
+
 	private final TileSource source;
 	private final TileDiskCache cache;
 	private final String userAgent;
 	private final Consumer<Delivery> sink;
 
-	private final HttpClient http;
 	private final ExecutorService diskPool;
 	private final BlockingDeque<TileKey> netQueue = new LinkedBlockingDeque<>();
 	private final Set<TileKey> inFlight = ConcurrentHashMap.newKeySet();
@@ -98,10 +105,6 @@ public final class TileDownloader implements AutoCloseable {
 		this.cache = cache;
 		this.userAgent = userAgent;
 		this.sink = sink;
-		this.http = HttpClient.newBuilder()
-				.connectTimeout(Duration.ofSeconds(10))
-				.followRedirects(HttpClient.Redirect.NORMAL)
-				.build();
 		this.diskPool = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("Pantograph tile cache").daemon().factory());
 		this.workers = new Thread[connections];
 		for (int i = 0; i < connections; i++) {
@@ -147,7 +150,6 @@ public final class TileDownloader implements AutoCloseable {
 		for (Thread worker : this.workers) {
 			worker.interrupt();
 		}
-		this.http.shutdownNow();
 		this.netQueue.clear();
 		this.wantedAt.clear();
 	}
@@ -238,7 +240,7 @@ public final class TileDownloader implements AutoCloseable {
 
 		HttpResponse<byte[]> response;
 		try {
-			response = this.http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+			response = HTTP.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
 		} catch (IOException e) {
 			if (this.closed) return;
 			Pantograph.LOGGER.debug("Tile {} failed: {}", key, e.toString());
@@ -295,8 +297,8 @@ public final class TileDownloader implements AutoCloseable {
 
 	/**
 	 * What to hand on for a decoded tile: a completely white tile of a source that marks missing tiles
-	 * that way counts as missing; otherwise the image, noting whether it has transparent pixels (its own,
-	 * or near-white ones made transparent), so a fallback layer is drawn underneath.
+	 * that way counts as missing; otherwise the image, noting whether it has transparent pixels (its own, or
+	 * those made transparent: "no data" and what is outside the source's outline), so what is below gets drawn.
 	 */
 	private Delivery imageDelivery(TileKey key, NativeImage image) {
 		PixelReader pixels = image::getPixel;
@@ -304,10 +306,14 @@ public final class TileDownloader implements AutoCloseable {
 			image.close();
 			return new Delivery.Failed(this, key, Failure.UNUSABLE);
 		}
-		boolean transparent = this.source.whiteIsNoData()
-				? clearNoDataWhite(image)
-				: hasTransparency(image.getWidth(), image.getHeight(), pixels);
-		return new Delivery.Image(this, key, image, transparent);
+		Outline.Eraser eraser = (x, y) -> image.setPixel(x, y, image.getPixel(x, y) & 0x00FFFFFF);
+		if (this.source.whiteIsNoData()) {
+			clearNoDataWhite(image.getWidth(), image.getHeight(), pixels, eraser);
+		}
+		if (this.source.outline() != null) {
+			this.source.outline().cut(key, image.getWidth(), image.getHeight(), eraser);
+		}
+		return new Delivery.Image(this, key, image, hasTransparency(image.getWidth(), image.getHeight(), pixels));
 	}
 
 	/** Reads one pixel as ARGB. */
@@ -341,19 +347,26 @@ public final class TileDownloader implements AutoCloseable {
 		return false;
 	}
 
-	/** Makes near-white pixels transparent. @return whether there were any */
-	static boolean clearNoDataWhite(NativeImage image) {
-		boolean any = false;
-		for (int y = 0; y < image.getHeight(); y++) {
-			for (int x = 0; x < image.getWidth(); x++) {
-				int argb = image.getPixel(x, y);
-				if (isNoDataWhite(argb)) {
-					image.setPixel(x, y, argb & 0x00FFFFFF);
-					any = true;
+	/** Makes near-white pixels transparent, if there are enough of them to be "no data". */
+	static void clearNoDataWhite(int width, int height, PixelReader pixels, Outline.Eraser eraser) {
+		int white = 0;
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				if (isNoDataWhite(pixels.argb(x, y))) {
+					white++;
 				}
 			}
 		}
-		return any;
+		if (white < NO_DATA_MIN_PART * width * height) {
+			return;
+		}
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				if (isNoDataWhite(pixels.argb(x, y))) {
+					eraser.erase(x, y);
+				}
+			}
+		}
 	}
 
 	static boolean isNoDataWhite(int argb) {

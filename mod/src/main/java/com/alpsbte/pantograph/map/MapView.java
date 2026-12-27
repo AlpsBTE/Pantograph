@@ -1,6 +1,7 @@
 package com.alpsbte.pantograph.map;
 
 import com.alpsbte.pantograph.projection.GeoPos;
+import com.alpsbte.pantograph.tiles.Mercator;
 
 /**
  * Viewport over a Web Mercator (EPSG:3857) map, as used by XYZ tile servers. Pure math, no
@@ -12,7 +13,6 @@ import com.alpsbte.pantograph.projection.GeoPos;
 public final class MapView {
 
 	public static final int TILE_SIZE = 256;
-	public static final double MAX_LATITUDE = 85.0511287798066;
 
 	private double centerX = 0.5;
 	private double centerY = 0.5;
@@ -54,12 +54,12 @@ public final class MapView {
 	}
 
 	public GeoPos center() {
-		return new GeoPos(latitudeOf(this.centerY), longitudeOf(this.centerX));
+		return new GeoPos(Mercator.latitudeOf(this.centerY), Mercator.longitudeOf(this.centerX));
 	}
 
 	public void setCenter(GeoPos pos) {
-		this.centerX = wrap(mercatorX(pos.lon()));
-		this.centerY = mercatorY(pos.lat());
+		this.centerX = wrap(Mercator.x(pos.lon()));
+		this.centerY = Mercator.y(pos.lat());
 	}
 
 	public void setZoom(double zoom) {
@@ -97,9 +97,9 @@ public final class MapView {
 	/** Screen position of a geographic position: {x, y}. Takes the shorter way around the antimeridian. */
 	public double[] toScreen(GeoPos pos) {
 		double world = this.worldSize();
-		double dx = mercatorX(pos.lon()) - this.centerX;
+		double dx = Mercator.x(pos.lon()) - this.centerX;
 		dx -= Math.rint(dx);
-		double dy = mercatorY(pos.lat()) - this.centerY;
+		double dy = Mercator.y(pos.lat()) - this.centerY;
 		return new double[] {this.width / 2 + dx * world, this.height / 2 + dy * world};
 	}
 
@@ -108,7 +108,7 @@ public final class MapView {
 		double world = this.worldSize();
 		double x = wrap(this.centerX + (screenX - this.width / 2) / world);
 		double y = clamp(this.centerY + (screenY - this.height / 2) / world, 0, 1);
-		return new GeoPos(latitudeOf(y), longitudeOf(x));
+		return new GeoPos(Mercator.latitudeOf(y), Mercator.longitudeOf(x));
 	}
 
 	/** The integer tile zoom to draw at the current zoom, given the deepest zoom the tile server has. */
@@ -152,27 +152,8 @@ public final class MapView {
 
 	/** Metres per screen pixel at the center of the view. */
 	public double metersPerPixel() {
-		double lat = Math.toRadians(latitudeOf(this.centerY));
+		double lat = Math.toRadians(Mercator.latitudeOf(this.centerY));
 		return Math.cos(lat) * 2 * Math.PI * 6378137 / this.worldSize();
-	}
-
-	/** Web Mercator x of a longitude: 0..1 across the world. */
-	public static double mercatorX(double lon) {
-		return (lon + 180) / 360;
-	}
-
-	/** Web Mercator y of a latitude: 0 at the top (north) to 1, clamped to the map's latitudes. */
-	public static double mercatorY(double lat) {
-		double phi = Math.toRadians(clamp(lat, -MAX_LATITUDE, MAX_LATITUDE));
-		return (1 - Math.log(Math.tan(phi) + 1 / Math.cos(phi)) / Math.PI) / 2;
-	}
-
-	static double longitudeOf(double x) {
-		return x * 360 - 180;
-	}
-
-	static double latitudeOf(double y) {
-		return Math.toDegrees(Math.atan(Math.sinh(Math.PI * (1 - 2 * y))));
 	}
 
 	private static double wrap(double x) {

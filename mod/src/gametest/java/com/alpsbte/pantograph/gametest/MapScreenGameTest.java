@@ -7,7 +7,6 @@ import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.map.ExternalMap;
 import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.map.MapScreen;
-import com.alpsbte.pantograph.map.MapView;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.tiles.MapLayers;
 import com.alpsbte.pantograph.tiles.TileKey;
@@ -15,6 +14,7 @@ import com.alpsbte.pantograph.tiles.TileTextures;
 import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.net.URI;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
@@ -63,11 +63,9 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 				}
 			});
 
+			TestLayers.show(context, MapLayers.OSM);
 			// The minimap on the HUD (default: top left), once its tiles are in.
-			context.waitFor(client -> {
-				TileTextures tiles = Pantograph.tilesIfLoaded();
-				return tiles != null && tiles.loadedCount() > 0 && tiles.queuedDownloads() == 0;
-			}, 20 * 60);
+			TestLayers.waitForTiles(context);
 			context.waitTicks(20);
 			context.takeScreenshot("pantograph-minimap-default");
 
@@ -77,13 +75,10 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.waitForScreen(MapScreen.class);
 
 			// All visible tiles loaded (downloaded or from the disk cache), and uploaded.
-			context.waitFor(client -> {
-				TileTextures tiles = Pantograph.tilesIfLoaded();
-				return tiles != null && tiles.loadedCount() > 0 && tiles.queuedDownloads() == 0;
-			}, 20 * 60);
+			TestLayers.waitForTiles(context);
 			context.waitTicks(20);
 			context.runOnClient(client -> {
-				TileTextures tiles = Pantograph.tilesIfLoaded();
+				TileTextures tiles = TestLayers.tiles(MapLayers.OSM);
 				Pantograph.LOGGER.info("Game test: {} tiles loaded, {} downloaded, {} from the disk cache",
 						tiles.loadedCount(), tiles.downloads(), tiles.cacheHits());
 			});
@@ -171,55 +166,12 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			}
 			Pantograph.LOGGER.info("Game test: opened {}", opened.get());
 
-			// Sidebar: switch layers. Rows of the layer section: below the toggle row (4 + 20 + 4), the
-			// sidebar border (1) and the section header (18), with 3 padding; 24 high each.
 			context.clickScreenButton("pantograph.map.sidebar");
 			context.waitTicks(5);
 			int guiWidth = context.computeOnClient(client -> client.getWindow().getGuiScaledWidth());
 			int rowX = guiWidth - 4 - 170 + 60;
-			int firstRowY = 4 + 20 + 4 + 1 + 18 + 3 + 12;
 			context.takeScreenshot("pantograph-sidebar");
-
-			// Rows: OpenStreetMap, Map Austria, Map Switzerland, Satellite, Orthophoto Austria, Orthophoto Switzerland.
-			selectLayer(context, scale, rowX, firstRowY + 3 * 24, MapLayers.SENTINEL_2);
-			context.takeScreenshot("pantograph-layer-satellite");
-
-			selectLayer(context, scale, rowX, firstRowY + 4 * 24, MapLayers.BASEMAP_AT);
-			context.takeScreenshot("pantograph-layer-austria");
-
-			// Zoomed out over Austria's western border: orthophoto inside, Sentinel-2 around it.
-			singleplayer.getServer().runCommand(tpCommand(new GeoPos(47.27, 9.6)));
-			context.waitTicks(10);
-			context.getInput().setCursorPos(300, 300);
-			context.getInput().scroll(-14);
-			context.waitTicks(20);
-			context.waitFor(client -> Pantograph.tilesIfLoaded().queuedDownloads() == 0, 20 * 60);
-			context.waitTicks(60);
-			context.takeScreenshot("pantograph-layer-austria-border");
-
-			// The national maps at the same border, a bit closer: Austria's is transparent outside
-			// Austria, Switzerland's white outside Switzerland; both show OpenStreetMap there.
-			context.getInput().scroll(4);
-			selectLayer(context, scale, rowX, firstRowY + 24, MapLayers.BASEMAP_AT_MAP);
-			context.waitTicks(40);
-			context.takeScreenshot("pantograph-layer-map-austria");
-			selectLayer(context, scale, rowX, firstRowY + 2 * 24, MapLayers.SWISSTOPO_MAP);
-			context.waitTicks(40);
-			context.takeScreenshot("pantograph-layer-map-switzerland");
-			// Close up at the border: swisstopo sends plain white tiles for the Austrian side, OpenStreetMap shows there.
-			// (Cursor back on the map: over the sidebar, scrolling scrolls the sidebar.)
-			context.getInput().setCursorPos(300, 300);
-			context.getInput().scroll(6);
-			context.waitTicks(20);
-			context.waitFor(client -> Pantograph.tilesIfLoaded().queuedDownloads() == 0, 20 * 60);
-			context.waitTicks(60);
-			context.takeScreenshot("pantograph-layer-map-switzerland-border");
-			// Bavaria, inside swisstopo's rectangle but far from Switzerland: white tiles there, OpenStreetMap instead.
-			singleplayer.getServer().runCommand(tpCommand(new GeoPos(47.95, 11.30)));
-			context.waitTicks(20);
-			context.waitFor(client -> Pantograph.tilesIfLoaded().queuedDownloads() == 0, 20 * 60);
-			context.waitTicks(60);
-			context.takeScreenshot("pantograph-layer-map-switzerland-outside");
+			this.checkLayers(context, singleplayer, scale, rowX);
 
 			// Collapse the layer section by its header; the minimap section moves up.
 			context.getInput().setCursorPos(rowX * scale, (4 + 20 + 4 + 1 + 9) * scale);
@@ -272,7 +224,7 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_N));
 			context.waitForScreen(null);
 			context.waitTicks(20);
-			context.waitFor(client -> Pantograph.tilesIfLoaded().queuedDownloads() == 0, 20 * 60);
+			TestLayers.waitForTiles(context);
 			context.waitTicks(40);
 			context.takeScreenshot("pantograph-minimap-changed");
 			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_N));
@@ -288,6 +240,142 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_N));
 			context.waitForScreen(null);
 		}
+	}
+
+	/**
+	 * The layer section and the menu that adds layers: both national orthophotos on the map at once, then reordering, hiding
+	 * and removing layers with the mouse. Starts and ends with the sidebar open; only OpenStreetMap is on the map before.
+	 */
+	private void checkLayers(ClientGameTestContext context, TestSingleplayerContext singleplayer, double scale, int rowX) {
+		// Below the toolbar (4 + 20 + 4), the sidebar's border (1) and the section's header (18): the button (16, with 3
+		// around it), then the rows, 24 high each.
+		int sectionTop = 4 + 20 + 4 + 1 + 18;
+		int addY = sectionTop + 3 + 8;
+		int firstRowY = sectionTop + 22 + 12;
+		int removeX = context.computeOnClient(client -> client.getWindow().getGuiScaledWidth()) - 4 - 1 - 7;
+
+		click(context, scale, rowX, addY);
+		context.takeScreenshot("pantograph-add-layer");
+		int[] panel = context.computeOnClient(client -> ((MapScreen) client.gui.screen()).layerPanel().bounds());
+		click(context, scale, panel[0] + 60, panel[1] + 5 + 8);
+		context.getInput().typeChars("orthophoto austria");
+		context.waitTicks(2);
+		context.takeScreenshot("pantograph-add-layer-search");
+		context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RETURN));
+		context.waitTicks(2);
+		TestLayers.expect(context, MapLayers.BASEMAP_AT, MapLayers.OSM);
+		// Again: it is on the map already, and Enter alone removes nothing.
+		context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RETURN));
+		context.waitTicks(2);
+		TestLayers.expect(context, MapLayers.BASEMAP_AT, MapLayers.OSM);
+
+		// With the mouse: the categories in a line below the search field (All, Maps, Orthophotos, Satellite), then the list:
+		// a title (15 high) for every place, and its layers (24 high).
+		click(context, scale, rowX, addY);
+		click(context, scale, rowX, addY);
+		int listX = panel[0] + panel[2] - 60;
+		int starX = panel[0] + panel[2] - 24;
+		int listTop = panel[1] + 5 + 16 + 4 + 14 + 5;
+		clickCategory(context, scale, panel, 2);
+		// Austria's is here in Vienna; Switzerland's is folded below it.
+		click(context, scale, listX, listTop + 15 + 24 + 7);
+		context.takeScreenshot("pantograph-add-layer-category");
+		click(context, scale, listX, listTop + 15 + 24 + 15 + 12);
+		TestLayers.expect(context, MapLayers.SWISSTOPO, MapLayers.BASEMAP_AT, MapLayers.OSM);
+		clickCategory(context, scale, panel, 3);
+		click(context, scale, listX, listTop + 15 + 12);
+		TestLayers.expect(context, MapLayers.SENTINEL_2, MapLayers.SWISSTOPO, MapLayers.BASEMAP_AT, MapLayers.OSM);
+		// A second click takes it off the map again.
+		click(context, scale, listX, listTop + 15 + 12);
+		TestLayers.expect(context, MapLayers.SWISSTOPO, MapLayers.BASEMAP_AT, MapLayers.OSM);
+		click(context, scale, listX, listTop + 15 + 12);
+		TestLayers.expect(context, MapLayers.SENTINEL_2, MapLayers.SWISSTOPO, MapLayers.BASEMAP_AT, MapLayers.OSM);
+		context.takeScreenshot("pantograph-add-layer-added");
+
+		// Its star: in "All" it then comes first, under its own title; a click there takes it off the map.
+		click(context, scale, starX, listTop + 15 + 12);
+		clickCategory(context, scale, panel, 0);
+		context.takeScreenshot("pantograph-add-layer-favorite");
+		click(context, scale, listX, listTop + 15 + 12);
+		TestLayers.expect(context, MapLayers.SWISSTOPO, MapLayers.BASEMAP_AT, MapLayers.OSM);
+		click(context, scale, listX, listTop + 15 + 12);
+		context.runOnClient(client -> {
+			if (!Pantograph.config().favoriteLayers.equals(List.of(MapLayers.SENTINEL_2))) {
+				throw new AssertionError("Favourites " + Pantograph.config().favoriteLayers);
+			}
+			Pantograph.setFavorite(Pantograph.layers().get(MapLayers.SENTINEL_2), false);
+		});
+		context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_ESCAPE));
+		context.waitTicks(2);
+		context.runOnClient(client -> {
+			if (!(client.gui.screen() instanceof MapScreen screen) || screen.layerPanel().isOpen()) {
+				throw new AssertionError("Esc should close the menu, and only that");
+			}
+		});
+
+		// The satellite image from the top to below the orthophotos.
+		press(context, scale, rowX, firstRowY);
+		moveTo(context, scale, rowX, firstRowY + 40);
+		context.waitTicks(2);
+		context.takeScreenshot("pantograph-layer-dragged");
+		moveTo(context, scale, rowX, firstRowY + 2 * 24 + 5);
+		release(context);
+		TestLayers.expect(context, MapLayers.SWISSTOPO, MapLayers.BASEMAP_AT, MapLayers.SENTINEL_2, MapLayers.OSM);
+		// Called off with Esc: back where it was, and the map stays open.
+		press(context, scale, rowX, firstRowY);
+		moveTo(context, scale, rowX, firstRowY + 40);
+		context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_ESCAPE));
+		release(context);
+		TestLayers.expect(context, MapLayers.SWISSTOPO, MapLayers.BASEMAP_AT, MapLayers.SENTINEL_2, MapLayers.OSM);
+
+		// Over the border: Austria's and Switzerland's orthophoto at once, the satellite image in Germany and Italy.
+		singleplayer.getServer().runCommand(tpCommand(new GeoPos(47.27, 9.6)));
+		context.waitTicks(10);
+		context.getInput().setCursorPos(300, 300);
+		context.getInput().scroll(-14);
+		TestLayers.waitForTiles(context);
+		context.waitTicks(40);
+		context.takeScreenshot("pantograph-layers-orthophotos");
+		context.getInput().scroll(8);
+		TestLayers.waitForTiles(context);
+		context.waitTicks(40);
+		context.takeScreenshot("pantograph-layers-orthophotos-border");
+
+		// Hide Switzerland's, and show it again; then remove it.
+		click(context, scale, rowX, firstRowY);
+		TestLayers.expect(context, "(" + MapLayers.SWISSTOPO + ")", MapLayers.BASEMAP_AT, MapLayers.SENTINEL_2, MapLayers.OSM);
+		TestLayers.waitForTiles(context);
+		context.waitTicks(20);
+		context.takeScreenshot("pantograph-layers-hidden");
+		click(context, scale, rowX, firstRowY);
+		TestLayers.expect(context, MapLayers.SWISSTOPO, MapLayers.BASEMAP_AT, MapLayers.SENTINEL_2, MapLayers.OSM);
+		click(context, scale, removeX, firstRowY);
+		TestLayers.expect(context, MapLayers.BASEMAP_AT, MapLayers.SENTINEL_2, MapLayers.OSM);
+
+		// The national maps at the same border: Austria's is transparent outside Austria, Switzerland's white outside
+		// Switzerland; both show OpenStreetMap there.
+		TestLayers.show(context, MapLayers.BASEMAP_AT_MAP, MapLayers.OSM);
+		context.getInput().setCursorPos(300, 300);
+		context.getInput().scroll(-4);
+		TestLayers.waitForTiles(context);
+		context.waitTicks(40);
+		context.takeScreenshot("pantograph-layer-map-austria");
+		TestLayers.show(context, MapLayers.SWISSTOPO_MAP, MapLayers.OSM);
+		TestLayers.waitForTiles(context);
+		context.waitTicks(40);
+		context.takeScreenshot("pantograph-layer-map-switzerland");
+		// Bavaria, close up: inside swisstopo's rectangle but far from Switzerland, so plain white tiles.
+		singleplayer.getServer().runCommand(tpCommand(new GeoPos(47.95, 11.30)));
+		context.getInput().scroll(6);
+		TestLayers.waitForTiles(context);
+		context.waitTicks(40);
+		context.takeScreenshot("pantograph-layer-map-switzerland-outside");
+
+		// No layers at all.
+		TestLayers.show(context);
+		context.waitTicks(5);
+		context.takeScreenshot("pantograph-layers-none");
+		TestLayers.show(context, MapLayers.SWISSTOPO_MAP, MapLayers.OSM);
 	}
 
 	/**
@@ -307,7 +395,7 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			grid.onMinimap = true;
 		});
 		pressPlus(context, 2);
-		context.waitFor(client -> Pantograph.tilesIfLoaded().queuedDownloads() == 0, 20 * 60);
+		TestLayers.waitForTiles(context);
 		context.waitTicks(40);
 		context.takeScreenshot("pantograph-grid-chunks");
 		// The minimap too (the map is closed for it: the minimap hides under the full map).
@@ -320,14 +408,12 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 
 		context.runOnClient(client -> Pantograph.config().grid.type = com.alpsbte.pantograph.config.PantographConfig.Grid.Type.BLOCKS);
 		pressPlus(context, 2);
-		context.waitFor(client -> Pantograph.tilesIfLoaded().queuedDownloads() == 0, 20 * 60);
+		TestLayers.waitForTiles(context);
 		context.waitTicks(40);
 		context.takeScreenshot("pantograph-grid-blocks");
 
-		String layer = context.computeOnClient(client -> Pantograph.layer().id());
-		context.runOnClient(client -> Pantograph.selectLayer(Pantograph.layers().get(MapLayers.BASEMAP_AT)));
-		context.waitFor(client -> Pantograph.tilesIfLoaded() != null && Pantograph.tilesIfLoaded().loadedCount() > 0
-				&& Pantograph.tilesIfLoaded().queuedDownloads() == 0, 20 * 60);
+		TestLayers.show(context, MapLayers.BASEMAP_AT);
+		TestLayers.waitForTiles(context);
 		context.waitTicks(40);
 		context.takeScreenshot("pantograph-grid-blocks-orthophoto");
 
@@ -346,10 +432,8 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		context.clickScreenButton("pantograph.map.sidebar");
 
-		context.runOnClient(client -> {
-			Pantograph.config().grid.show = false;
-			Pantograph.selectLayer(Pantograph.layers().get(layer));
-		});
+		context.runOnClient(client -> Pantograph.config().grid.show = false);
+		TestLayers.show(context, MapLayers.OSM);
 		context.getInput().setCursorPos(300, 300);
 		for (int i = 0; i < 4; i++) {
 			context.getInput().pressKey(TestKeys.KEYPAD_MINUS);
@@ -359,24 +443,21 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 
 	/**
 	 * Austria's orthophoto at the deepest zoom, in the countryside: basemap.at has zoom 20 only in Vienna and
-	 * answers 404 elsewhere, so zoom 19 has to stand in, scaled up, instead of the Sentinel-2 fallback.
+	 * answers 404 elsewhere, so zoom 19 has to stand in, scaled up, instead of the satellite image below.
 	 */
 	private void checkOrthophotoMaxZoom(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
 		GeoPos countryside = new GeoPos(47.5, 14.5);
 		singleplayer.getServer().runCommand(tpCommand(countryside));
-		context.runOnClient(client -> Pantograph.selectLayer(Pantograph.layers().get(MapLayers.BASEMAP_AT)));
+		TestLayers.show(context, MapLayers.BASEMAP_AT, MapLayers.SENTINEL_2);
 		context.getInput().setCursorPos(300, 300);
 		context.getInput().scroll(40);
 		context.waitTicks(20);
-		context.waitFor(client -> Pantograph.tilesIfLoaded().queuedDownloads() == 0, 20 * 60);
+		TestLayers.waitForTiles(context);
 		context.waitTicks(40);
 		context.takeScreenshot("pantograph-layer-austria-max-zoom");
 		context.runOnClient(client -> {
-			TileTextures tiles = Pantograph.tilesIfLoaded();
-			int zoom = Pantograph.layer().source().maxZoom();
-			int perSide = TileKey.tilesPerSide(zoom);
-			TileKey deepest = new TileKey(zoom, (int) (MapView.mercatorX(countryside.lon()) * perSide),
-					(int) (MapView.mercatorY(countryside.lat()) * perSide));
+			TileTextures tiles = TestLayers.tiles(MapLayers.BASEMAP_AT);
+			TileKey deepest = TileKey.at(countryside, Pantograph.layers().get(MapLayers.BASEMAP_AT).source().maxZoom());
 			boolean standIn = tiles.peek(deepest.ancestor(1)) != null;
 			if (!tiles.isNotFound(deepest) || !standIn) {
 				throw new AssertionError("Expected the deepest zoom to be missing and the one above to stand in at " + deepest
@@ -391,25 +472,34 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 		}
 	}
 
+	private static void moveTo(ClientGameTestContext context, double scale, int x, int y) {
+		context.getInput().setCursorPos(x * scale, y * scale);
+		context.waitTick();
+	}
+
+	/** Holds the left mouse button there. */
+	private static void press(ClientGameTestContext context, double scale, int x, int y) {
+		moveTo(context, scale, x, y);
+		context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTick();
+	}
+
+	private static void release(ClientGameTestContext context) {
+		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+		context.waitTicks(2);
+	}
+
 	private static void click(ClientGameTestContext context, double scale, int x, int y) {
 		context.getInput().setCursorPos(x * scale, y * scale);
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTicks(2);
 	}
 
-	private static void selectLayer(ClientGameTestContext context, double scale, int x, int y, String expected) {
-		context.getInput().setCursorPos(x * scale, y * scale);
-		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-		context.waitTicks(2);
-		String selected = context.computeOnClient(client -> Pantograph.layer().id());
-		if (!selected.equals(expected)) {
-			throw new AssertionError("Selected layer " + selected + ", expected " + expected);
-		}
-		context.waitFor(client -> {
-			TileTextures tiles = Pantograph.tilesIfLoaded();
-			return tiles != null && tiles.loadedCount() > 0 && tiles.queuedDownloads() == 0;
-		}, 20 * 60);
-		context.waitTicks(20);
+	/** One of the add-layer menu's categories, by its place in the line. */
+	private static void clickCategory(ClientGameTestContext context, double scale, int[] panel, int index) {
+		int left = context.computeOnClient(client -> java.util.stream.Stream.of("All", "Maps", "Orthophotos").limit(index)
+				.mapToInt(title -> client.font.width(title) + 2 * 5 + 3).sum());
+		click(context, scale, panel[0] + 5 + left + 8, panel[1] + 5 + 16 + 4 + 7);
 	}
 
 	private static String tpCommand(GeoPos pos) {

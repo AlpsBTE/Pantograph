@@ -13,8 +13,10 @@ import com.alpsbte.pantograph.projection.ProjectionSettings;
 import com.alpsbte.pantograph.tiles.TileTextures;
 import com.mojang.brigadier.CommandDispatcher;
 import java.net.URI;
+import java.util.Collection;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.ToIntFunction;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
@@ -99,12 +101,17 @@ public final class PantographCommand {
 				: Component.translatable("pantograph.command.browser.failed", Integer.toString(bridge.port()));
 		source.sendFeedback(prefix().append(bridgeLine.copy().withStyle(ChatFormatting.GRAY)));
 
-		TileTextures tiles = Pantograph.tilesIfLoaded();
-		if (tiles != null) {
-			source.sendFeedback(prefix().append(Component.translatable("pantograph.command.tiles",
-					tiles.loadedCount(), tiles.queuedDownloads(), tiles.downloads(), tiles.cacheHits()).withStyle(ChatFormatting.GRAY)));
+		Collection<TileTextures> tiles = Pantograph.loadedTiles();
+		if (!tiles.isEmpty()) {
+			source.sendFeedback(prefix().append(Component.translatable("pantograph.command.tiles", sum(tiles, TileTextures::loadedCount),
+					sum(tiles, TileTextures::queuedDownloads), sum(tiles, TileTextures::downloads), sum(tiles, TileTextures::cacheHits))
+					.withStyle(ChatFormatting.GRAY)));
 		}
 		return 1;
+	}
+
+	private static int sum(Collection<TileTextures> tiles, ToIntFunction<TileTextures> count) {
+		return tiles.stream().mapToInt(count).sum();
 	}
 
 	private static MutableComponent prefix() {

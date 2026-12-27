@@ -33,4 +33,10 @@ public abstract class SidebarSection {
 
 	/** A click inside the content. */
 	public abstract void contentClicked(Font font, int x, int y, int width, double mouseX, double mouseY, int button);
+
+	/** The mouse moved, anywhere, with the left button held since a click inside the content. */
+	public void contentDragged(int y, double mouseY) {}
+
+	/** The left button was let go after a click inside the content, or what it did is called off. */
+	public void contentReleased(boolean cancelled) {}
 }

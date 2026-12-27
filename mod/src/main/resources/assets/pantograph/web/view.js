@@ -4,8 +4,8 @@ const MAX_LATITUDE = 85.0511287798066;
 
 const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
 const wrap = x => x - Math.floor(x);
-const mercatorX = lon => (lon + 180) / 360;
-const mercatorY = lat => {
+export const mercatorX = lon => (lon + 180) / 360;
+export const mercatorY = lat => {
 	const phi = clamp(lat, -MAX_LATITUDE, MAX_LATITUDE) * Math.PI / 180;
 	return (1 - Math.log(Math.tan(phi) + 1 / Math.cos(phi)) / Math.PI) / 2;
 };
@@ -58,6 +58,15 @@ export class MapView {
 		const mx = wrap(this.centerX + (x - this.width / 2) / this.worldSize);
 		const my = clamp(this.centerY + (y - this.height / 2) / this.worldSize, 0, 1);
 		return {lat: latitudeOf(my), lon: mx * 360 - 180};
+	}
+
+	/** The centre, and the area that is on screen: {lat, lon, south, west, north, east}. */
+	place() {
+		const {lat: north, lon: west} = this.fromScreen(0, 0);
+		const {lat: south, lon: east} = this.fromScreen(this.width, this.height);
+		// All around, or across the 180th meridian.
+		const around = this.width >= this.worldSize || west >= east;
+		return {...this.fromScreen(this.width / 2, this.height / 2), south, west: around ? -180 : west, north, east: around ? 180 : east};
 	}
 
 	/** The tiles in view, at the zoom that fits best: their keys and where they go. */

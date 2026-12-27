@@ -6,7 +6,7 @@ import com.alpsbte.pantograph.commands.CommandPanel;
 import com.alpsbte.pantograph.map.MapScreen;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.location.ProjectionContext;
-import com.alpsbte.pantograph.tiles.TileTextures;
+import com.alpsbte.pantograph.tiles.MapLayers;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.Locale;
 import java.util.Objects;
@@ -45,8 +45,8 @@ public final class CommandsGameTest implements FabricClientGameTest {
 			singleplayer.getServer().runCommand(String.format(Locale.ROOT, "tp @a %.2f ~ %.2f 45 0", xz[0], xz[1]));
 			context.waitTicks(20);
 			// Start from the defaults, whatever earlier runs saved, on OpenStreetMap (the map test leaves another layer).
+			TestLayers.show(context, MapLayers.OSM);
 			context.runOnClient(client -> {
-				Pantograph.selectLayer(Pantograph.layers().get(com.alpsbte.pantograph.tiles.MapLayers.OSM));
 				CommandLibrary library = Pantograph.library();
 				CommandLibrary defaults = CommandLibrary.defaults();
 				library.commands.clear();
@@ -58,10 +58,7 @@ public final class CommandsGameTest implements FabricClientGameTest {
 			context.getInput().setCursorPos(300, 200);
 			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_N));
 			context.waitForScreen(MapScreen.class);
-			context.waitFor(client -> {
-				TileTextures tiles = Pantograph.tilesIfLoaded();
-				return tiles != null && tiles.loadedCount() > 0 && tiles.queuedDownloads() == 0;
-			}, 20 * 60);
+			TestLayers.waitForTiles(context);
 			context.waitTicks(20);
 			context.takeScreenshot("commands-toolbar");
 

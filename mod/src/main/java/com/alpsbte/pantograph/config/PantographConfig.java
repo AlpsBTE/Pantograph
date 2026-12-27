@@ -1,19 +1,28 @@
 package com.alpsbte.pantograph.config;
 
 import com.alpsbte.pantograph.Pantograph;
+import com.alpsbte.pantograph.tiles.LayerCategory;
+import com.alpsbte.pantograph.tiles.MapLayers;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * {@code config/pantograph.json}. Read once at startup; missing keys get their defaults and the file
@@ -21,8 +30,10 @@ import java.util.Map;
  */
 public final class PantographConfig {
 
-	/** Id of the selected map layer (see MapLayers for the built-in ones). */
-	public String layer = "osm";
+	/** The layers on the map, topmost first (see MapLayers for the built-in ones). */
+	public List<Layer> layers = new ArrayList<>(List.of(new Layer(MapLayers.OSM, true)));
+	/** Ids of the layers listed first in the menu that adds them. */
+	public List<String> favoriteLayers = new ArrayList<>();
 	public Downloads downloads = new Downloads();
 	public MapSettings map = new MapSettings();
 	public Minimap minimap = new Minimap();
@@ -32,7 +43,7 @@ public final class PantographConfig {
 	public JourneyMap journeyMap = new JourneyMap();
 	public Browser browser = new Browser();
 	public Projection projection = new Projection();
-	/** Extra layers. A custom layer with a built-in id replaces the built-in one. */
+	/** Extra layers to choose from. A custom layer with a built-in id replaces the built-in one. */
 	public List<CustomLayer> customLayers = new ArrayList<>();
 
 	public static final class Downloads {
@@ -40,11 +51,30 @@ public final class PantographConfig {
 		public int maxConcurrentDownloads = 2;
 	}
 
+	/** A layer on the map. */
+	public static final class Layer {
+		public String id;
+		public boolean visible = true;
+
+		public Layer() {}
+
+		public Layer(String id, boolean visible) {
+			this.id = id;
+			this.visible = visible;
+		}
+	}
+
 	public static final class CustomLayer {
 		public String id;
+		/** What the dataset is called, e.g. "swisstopo SWISSIMAGE"; the countries and category are shown with it. */
 		public String name;
-		/** Second line in the layer list, e.g. the source. */
+		/** What else to say about it, e.g. its resolution. */
 		public String description;
+		public LayerCategory category;
+		/** Where it is, as ISO 3166 codes like "AT". The menu that adds layers lists it there; without any, under "Custom". */
+		public List<String> countries;
+		/** The part of the country it is limited to, if it is, e.g. "Bavaria". Set the bounds too. */
+		public String area;
 		/** Short credit for the minimap; the full attribution if not set. */
 		public String shortAttribution;
 		/** Tile URL with {z}, {x} and {y}. Raster XYZ tiles, 256 px, Web Mercator. */
@@ -54,9 +84,7 @@ public final class PantographConfig {
 		public String attribution = "";
 		/** Optional coverage, [minLat, minLon, maxLat, maxLon]. No tiles are requested outside it. */
 		public double[] bounds;
-		/** Optional id of a layer drawn where this one has no imagery (outside the bounds, missing tiles). */
-		public String fallback;
-		/** Whether near-white pixels mean "no imagery" and let the fallback show through. */
+		/** Whether near-white pixels mean "no imagery" and let the layers below show through. */
 		public boolean whiteIsNoData;
 		/** Whether a completely white tile means "no tile here" (white inside a tile stays). */
 		public boolean whiteTileIsMissing;
@@ -167,7 +195,7 @@ public final class PantographConfig {
 		public boolean onMinimap = false;
 	}
 
-	/** JourneyMap's map drawn over the map layer (only with JourneyMap installed). */
+	/** JourneyMap's map drawn over the map layers (only with JourneyMap installed). */
 	public static final class JourneyMap {
 		public static final int MIN_OPACITY = 10;
 		public static final int MAX_OPACITY = 100;
@@ -262,7 +290,11 @@ public final class PantographConfig {
 		PantographConfig config = null;
 		if (Files.isRegularFile(file)) {
 			try (Reader reader = Files.newBufferedReader(file)) {
-				config = GSON.fromJson(reader, PantographConfig.class);
+				JsonElement json = JsonParser.parseReader(reader);
+				config = GSON.fromJson(json, PantographConfig.class);
+				if (config != null && !json.getAsJsonObject().has("layers")) {
+					config.layers = layersOf(json.getAsJsonObject());
+				}
 			} catch (IOException | JsonParseException e) {
 				Pantograph.LOGGER.error("Could not read {}, using defaults (the file is left untouched)", file, e);
 				PantographConfig defaults = new PantographConfig();
@@ -278,6 +310,38 @@ public final class PantographConfig {
 		return config;
 	}
 
+	/**
+	 * The layers of a config from 1.0.0, where one was selected ("layer") and another shown where that one had no imagery:
+	 * a fixed one for the built-in layers, the "fallback" of a custom one.
+	 */
+	private static List<Layer> layersOf(JsonObject old) {
+		String selected = string(old, "layer");
+		if (selected == null) {
+			return new PantographConfig().layers;
+		}
+		String fallback = switch (selected) {
+			case MapLayers.BASEMAP_AT_MAP, MapLayers.SWISSTOPO_MAP -> MapLayers.OSM;
+			case MapLayers.BASEMAP_AT, MapLayers.SWISSTOPO -> MapLayers.SENTINEL_2;
+			default -> null;
+		};
+		if (old.get("customLayers") instanceof JsonArray customLayers) {
+			for (JsonElement custom : customLayers) {
+				if (custom instanceof JsonObject layer && selected.equals(string(layer, "id"))) {
+					fallback = string(layer, "fallback");
+				}
+			}
+		}
+		List<Layer> layers = new ArrayList<>(List.of(new Layer(selected, true)));
+		if (fallback != null) {
+			layers.add(new Layer(fallback, true));
+		}
+		return layers;
+	}
+
+	private static String string(JsonObject json, String key) {
+		return json.get(key) instanceof JsonPrimitive value ? value.getAsString() : null;
+	}
+
 	public void save(Path file) {
 		try {
 			Files.createDirectories(file.getParent());
@@ -291,7 +355,12 @@ public final class PantographConfig {
 
 	/** Fills in sections that are missing from the file and clamps values to sane ranges. */
 	private void sanitize() {
-		if (this.layer == null || this.layer.isBlank()) this.layer = "osm";
+		if (this.layers == null) this.layers = new PantographConfig().layers;
+		// Each only once.
+		Set<String> ids = new HashSet<>();
+		this.layers.removeIf(layer -> layer == null || layer.id == null || !ids.add(layer.id));
+		if (this.favoriteLayers == null) this.favoriteLayers = new ArrayList<>();
+		this.favoriteLayers.removeIf(java.util.Objects::isNull);
 		if (this.downloads == null) this.downloads = new Downloads();
 		if (this.customLayers == null) this.customLayers = new ArrayList<>();
 		if (this.map == null) this.map = new MapSettings();

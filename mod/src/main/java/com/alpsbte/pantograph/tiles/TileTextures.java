@@ -20,10 +20,7 @@ public final class TileTextures implements AutoCloseable {
 	/** Wait before asking again for a tile that failed with a retryable error. */
 	private static final long RETRY_NANOS = 15_000_000_000L;
 
-	/** What is known about a tile. */
-	public enum State {
-		/** Not requested (or forgotten again). */
-		UNKNOWN,
+	private enum State {
 		LOADING,
 		LOADED,
 		/** The server has no such tile, or it failed to load. */
@@ -101,10 +98,10 @@ public final class TileTextures implements AutoCloseable {
 		return slot.texture.getTextureView();
 	}
 
-	/** The state of a tile, without requesting it. */
-	public State state(TileKey key) {
+	/** Whether a requested tile is still to come. */
+	public boolean isLoading(TileKey key) {
 		Slot slot = this.slots.get(key);
-		return slot == null ? State.UNKNOWN : slot.state;
+		return slot != null && slot.state == State.LOADING;
 	}
 
 	/** Whether a loaded tile has transparent (no data) pixels. */

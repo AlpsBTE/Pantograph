@@ -1,5 +1,7 @@
 package com.alpsbte.pantograph.map.sidebar;
 
+import com.alpsbte.pantograph.ui.Ui;
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -38,6 +40,8 @@ public final class Sidebar {
 	private int width;
 	private int height;
 	private double scroll = 0;
+	/** The section whose content the left mouse button is held on, or null. */
+	private SidebarSection pressed = null;
 
 	public Sidebar(Font font, List<SidebarSection> sections) {
 		this.font = font;
@@ -73,7 +77,7 @@ public final class Sidebar {
 			boolean expanded = isExpanded(section);
 			boolean hovered = mouseInside && mouseY >= top && mouseY < top + HEADER_HEIGHT;
 			graphics.fill(innerX, top, innerX + innerWidth, top + HEADER_HEIGHT, hovered ? HEADER_HOVER : HEADER);
-			drawArrow(graphics, innerX + PADDING, top + HEADER_HEIGHT / 2, expanded);
+			Ui.arrow(graphics, innerX + PADDING, top + HEADER_HEIGHT / 2, expanded, TEXT);
 			graphics.text(this.font, section.title(), innerX + PADDING + 9, top + (HEADER_HEIGHT - this.font.lineHeight) / 2 + 1, TEXT, false);
 			graphics.fill(innerX, top + HEADER_HEIGHT - 1, innerX + innerWidth, top + HEADER_HEIGHT, SEPARATOR);
 			top += HEADER_HEIGHT;
@@ -114,12 +118,46 @@ public final class Sidebar {
 			if (isExpanded(section)) {
 				int contentHeight = section.contentHeight(this.font, innerWidth);
 				if (mouseY >= top && mouseY < top + contentHeight) {
+					if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+						this.pressed = section;
+					}
 					section.contentClicked(this.font, innerX, top, innerWidth, mouseX, mouseY, button);
 					return true;
 				}
 				top += contentHeight;
 			}
 		}
+		return true;
+	}
+
+	/** @return whether the button is held since a click in the sidebar (the movement is then used up) */
+	public boolean mouseDragged(double mouseY) {
+		if (this.pressed == null) {
+			return false;
+		}
+		int top = this.y + 1 - (int) this.scroll + HEADER_HEIGHT;
+		for (SidebarSection section : this.sections) {
+			if (section == this.pressed) {
+				break;
+			}
+			top += HEADER_HEIGHT + (isExpanded(section) ? section.contentHeight(this.font, this.width - 2) : 0);
+		}
+		this.pressed.contentDragged(top, mouseY);
+		return true;
+	}
+
+	/**
+	 * The left mouse button was let go.
+	 *
+	 * @param cancelled call off what it did, a drag say, instead
+	 * @return whether it was held on something in the sidebar
+	 */
+	public boolean mouseReleased(boolean cancelled) {
+		if (this.pressed == null) {
+			return false;
+		}
+		this.pressed.contentReleased(cancelled);
+		this.pressed = null;
 		return true;
 	}
 
@@ -149,18 +187,5 @@ public final class Sidebar {
 
 	private static boolean isExpanded(SidebarSection section) {
 		return !COLLAPSED.contains(section.id());
-	}
-
-	/** A small triangle: pointing down when expanded, right when collapsed. */
-	private static void drawArrow(GuiGraphicsExtractor graphics, int x, int centerY, boolean expanded) {
-		if (expanded) {
-			for (int row = 0; row < 3; row++) {
-				graphics.fill(x + row, centerY - 1 + row, x + 5 - row, centerY + row, TEXT);
-			}
-		} else {
-			for (int col = 0; col < 3; col++) {
-				graphics.fill(x + 1 + col, centerY - 2 + col, x + 2 + col, centerY + 3 - col, TEXT);
-			}
-		}
 	}
 }

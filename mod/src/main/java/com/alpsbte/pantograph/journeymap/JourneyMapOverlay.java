@@ -19,7 +19,7 @@ import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fStack;
 
 /**
- * Draws JourneyMap's map of the world over the map layer. Each region image is placed by the exact map position of
+ * Draws JourneyMap's map of the world over the map layers. Each region image is placed by the exact map position of
  * three of its corners, so it follows the turned and stretched Minecraft axes like the grid does; over one region
  * (512 blocks) the projection is as good as linear. Render thread only.
  */

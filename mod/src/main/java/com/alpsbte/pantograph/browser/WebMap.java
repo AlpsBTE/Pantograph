@@ -13,6 +13,7 @@ import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.map.MapScreen;
 import com.alpsbte.pantograph.map.PlayerHeads;
+import com.alpsbte.pantograph.map.Surroundings;
 import com.alpsbte.pantograph.map.sidebar.SettingRow;
 import com.alpsbte.pantograph.map.sidebar.SettingsSection;
 import com.alpsbte.pantograph.players.OtherPlayers;
@@ -24,11 +25,20 @@ import com.alpsbte.pantograph.selection.WorldEditSelection;
 import com.alpsbte.pantograph.server.Selections;
 import com.alpsbte.pantograph.server.ServerChannel;
 import com.alpsbte.pantograph.tiles.GeoBounds;
+import com.alpsbte.pantograph.tiles.LayerCategory;
+import com.alpsbte.pantograph.tiles.LayerGroups;
+import com.alpsbte.pantograph.tiles.LayerLabel;
+import com.alpsbte.pantograph.tiles.LayerNames;
 import com.alpsbte.pantograph.tiles.MapLayer;
+import com.alpsbte.pantograph.tiles.Outline;
+import com.alpsbte.pantograph.tiles.TileDownloader;
 import com.alpsbte.pantograph.tiles.TileFetcher;
 import com.alpsbte.pantograph.tiles.TileKey;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
@@ -38,6 +48,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
+import javax.imageio.ImageIO;
 import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -51,7 +63,7 @@ import net.minecraft.util.StringUtil;
 /**
  * The map in the browser: its page, and what the page shows and does. The page draws the map itself; everything about
  * the game (positions, the selection, why something can't be done, texts) comes from here, so it matches the in-game map.
- * Except for the page's files and the tiles, everything runs on the render thread.
+ * Except for the page's files, the tiles and what is near, everything runs on the render thread.
  */
 final class WebMap {
 
@@ -70,6 +82,8 @@ final class WebMap {
 	private static final String REDO = "//redo";
 	/** The game's texts the page uses, by their translation key without "pantograph.". */
 	private static final List<String> TEXTS = List.of("map.title", "map.center", "map.zoom_in", "map.zoom_out", "sidebar.layer",
+			"layers.add", "layers.search_hint", "layers.show", "layers.hide", "layers.remove", "layers.drag", "layers.empty",
+			"layers.category.all", "layers.none_here", "layers.nothing_here",
 			"map.selection_type", "map.selection_clear", "map.selection_remove_point",
 			"menu.teleport", "menu.pos1", "menu.pos2", "menu.open_in", "map.sidebar", "web.disconnected", "web.busy", "web.changed",
 			"commands.panel", "commands.undo", "commands.redo", "commands.menu.header", "commands.menu.all",
@@ -95,7 +109,8 @@ final class WebMap {
 		Map<String, PageFile> files = new HashMap<>();
 		add(files, "/", "text/html; charset=utf-8", () -> asset("web/index.html"));
 		add(files, "/style.css", "text/css; charset=utf-8", () -> asset("web/style.css"));
-		for (String script : List.of("main", "view", "tiles", "api", "dom", "panel", "commandtext", "sidebar", "overlays", "tooltip", "text")) {
+		for (String script : List.of("main", "view", "tiles", "api", "dom", "panel", "commandtext", "sidebar", "layers", "glyphs", "overlays", "tooltip",
+				"text")) {
 			add(files, "/" + script + ".js", "text/javascript; charset=utf-8", () -> asset("web/" + script + ".js"));
 		}
 		for (String icon : List.of("undo", "redo", "zoom_in", "zoom_out", "center", "sidebar", "commands", "selection_type", "selection_clear",
@@ -142,7 +157,8 @@ final class WebMap {
 	// Tiles
 
 	/**
-	 * The tile at {@code <layer id>/<z>/<x>/<y>}; null if there is no such layer or tile, or it isn't wanted anymore.
+	 * The tile at {@code <layer id>/<z>/<x>/<y>}, cut to its source's outline; null if there is no such layer or tile, or
+	 * it isn't wanted anymore.
 	 * Blocks; not on the render thread.
 	 */
 	static TileFetcher.Result tile(String path, BooleanSupplier wanted) throws InterruptedException {
@@ -160,19 +176,43 @@ final class WebMap {
 		// A custom layer's id may contain slashes.
 		String id = String.join("/", List.of(parts).subList(0, n - 3));
 		MapLayer layer = Pantograph.layers().get(id);
-		if (!layer.id().equals(id) || key.z() < 0 || key.z() > layer.source().maxZoom()) {
+		if (layer == null || key.z() < 0 || key.z() > layer.source().maxZoom()) {
 			return null;
 		}
 		int perSide = TileKey.tilesPerSide(key.z());
-		if (key.x() < 0 || key.y() < 0 || key.x() >= perSide || key.y() >= perSide || !layer.covers(key)) {
+		if (key.x() < 0 || key.y() < 0 || key.x() >= perSide || key.y() >= perSide) {
 			return null;
+		}
+		if (!layer.covers(key)) {
+			// Not "not found": there is no point in looking further up.
+			return new TileFetcher.Result(null, TileDownloader.Failure.UNUSABLE);
 		}
 		TileFetcher fetcher;
 		synchronized (fetchers) {
 			fetcher = fetchers.computeIfAbsent(id, unused -> new TileFetcher(layer.source(), Pantograph.tileCache(layer.source()),
 					Pantograph.config().downloads.maxConcurrentDownloads, Pantograph.userAgent()));
 		}
-		return fetcher.fetch(key, wanted);
+		TileFetcher.Result result = fetcher.fetch(key, wanted);
+		Outline outline = layer.source().outline();
+		return outline == null || result == null || result.data() == null || outline.contains(key) ? result : cut(result.data(), key, outline);
+	}
+
+	/** A tile as the page gets it: a PNG, see-through outside the outline. */
+	private static TileFetcher.Result cut(byte[] data, TileKey key, Outline outline) {
+		try {
+			BufferedImage tile = ImageIO.read(new ByteArrayInputStream(data));
+			if (tile != null) {
+				int width = tile.getWidth();
+				int height = tile.getHeight();
+				BufferedImage cut = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+				cut.setRGB(0, 0, width, height, tile.getRGB(0, 0, width, height, null, 0, width), 0, width);
+				outline.cut(key, width, height, (x, y) -> cut.setRGB(x, y, 0));
+				return new TileFetcher.Result(GameTextures.png(cut), null);
+			}
+		} catch (IOException e) {
+			Pantograph.LOGGER.debug("Could not cut tile {}", key, e);
+		}
+		return new TileFetcher.Result(null, TileDownloader.Failure.UNUSABLE);
 	}
 
 	/** Closes the connections to the tile servers; they are opened again when needed (with the current layers). */
@@ -185,28 +225,45 @@ final class WebMap {
 
 	// What the page shows
 
-	/** What stays the same while the game runs (until the config is reloaded): layers, zooms and texts. */
+	/**
+	 * What stays the same while the game runs (until the config is reloaded): the layers there are, zooms and texts. Also
+	 * the layers on the game's map, for a page that has none of its own yet.
+	 */
 	static JsonObject info() {
 		JsonObject json = new JsonObject();
 		json.addProperty("revision", infoRevision());
 		json.addProperty("version", Pantograph.version());
 		json.addProperty("defaultZoom", Pantograph.config().map.defaultZoom);
 		json.addProperty("maxZoom", Pantograph.config().map.maxZoom);
-		json.addProperty("layer", Pantograph.layer().id());
+		json.add("stack", BrowserBridge.GSON.toJsonTree(Pantograph.layerStack().toConfig()));
+		JsonArray categories = new JsonArray();
+		for (LayerCategory category : Pantograph.layers().categories()) {
+			JsonObject entry = new JsonObject();
+			entry.addProperty("id", category.name());
+			entry.addProperty("title", LayerNames.GAME.category(category));
+			categories.add(entry);
+		}
+		json.add("categories", categories);
+		// What the layers of a country are found by.
+		JsonObject places = new JsonObject();
+		for (String country : Pantograph.layers().countries()) {
+			places.addProperty(country, LayerGroups.placeText(List.of(country), LayerNames.GAME));
+		}
+		json.add("places", places);
 		JsonArray layers = new JsonArray();
 		for (MapLayer layer : Pantograph.layers().all()) {
 			JsonObject entry = new JsonObject();
 			entry.addProperty("id", layer.id());
-			entry.addProperty("name", layer.name());
-			entry.addProperty("description", layer.description());
+			entry.add("label", BrowserBridge.GSON.toJsonTree(LayerLabel.of(layer, false, LayerNames.GAME)));
+			entry.add("labelUnderPlace", BrowserBridge.GSON.toJsonTree(LayerLabel.of(layer, true, LayerNames.GAME)));
+			entry.addProperty("search", LayerGroups.searchText(layer, LayerNames.GAME));
+			entry.add("countries", BrowserBridge.GSON.toJsonTree(layer.place().countries()));
+			entry.addProperty("pictureZoom", layer.pictureZoom());
+			entry.addProperty("category", layer.category().name());
 			entry.addProperty("maxZoom", layer.source().maxZoom());
 			entry.addProperty("attribution", layer.source().attribution());
 			entry.addProperty("whiteIsNoData", layer.source().whiteIsNoData());
 			entry.addProperty("whiteTileIsMissing", layer.source().whiteTileIsMissing());
-			MapLayer fallback = Pantograph.layers().fallbackOf(layer);
-			if (fallback != null) {
-				entry.addProperty("fallback", fallback.id());
-			}
 			GeoBounds bounds = layer.bounds();
 			if (bounds != null) {
 				JsonArray box = new JsonArray();
@@ -226,6 +283,39 @@ final class WebMap {
 		}
 		json.add("texts", texts);
 		return json;
+	}
+
+	/**
+	 * What {@link Surroundings} are for the game's own map: all layers by place, those with imagery at the player's place and
+	 * those with some on screen. Asked for often while the map or the player moves, so the render thread only says which
+	 * layers there are.
+	 */
+	static JsonObject layersNear(GeoPos place, GeoBounds area) {
+		record Layers(List<MapLayer> all, List<String> favorites) {}
+
+		Layers layers = BrowserBridge.onGame(() -> new Layers(Pantograph.layers().all(), List.copyOf(Pantograph.config().favoriteLayers)));
+		JsonArray groups = new JsonArray();
+		for (LayerGroups.Group group : LayerGroups.around(place, layers.all(), layers.favorites())) {
+			JsonObject entry = new JsonObject();
+			entry.addProperty("key", group.key());
+			entry.addProperty("title", group.title(LayerNames.GAME));
+			entry.addProperty("away", group.away(LayerNames.GAME));
+			entry.addProperty("here", group.isHere());
+			entry.addProperty("folded", group.kind().folded());
+			entry.addProperty("saysPlace", group.saysPlace());
+			entry.addProperty("country", group.country());
+			entry.add("layers", ids(group.layers().stream()));
+			groups.add(entry);
+		}
+		JsonObject json = new JsonObject();
+		json.add("groups", groups);
+		json.add("covering", ids(layers.all().stream().filter(layer -> layer.covers(place))));
+		json.add("showing", ids(layers.all().stream().filter(layer -> layer.touches(area))));
+		return json;
+	}
+
+	private static JsonElement ids(Stream<MapLayer> layers) {
+		return BrowserBridge.GSON.toJsonTree(layers.map(MapLayer::id).toList());
 	}
 
 	/** Changes when {@link #info} may have: with the config, and the language. */
@@ -311,6 +401,7 @@ final class WebMap {
 		json.addProperty("shape", WorldEditSelection.current().shape().name());
 		json.addProperty("panel", panelRevision(minecraft));
 		json.addProperty("info", infoRevision());
+		json.add("favoriteLayers", BrowserBridge.GSON.toJsonTree(Pantograph.config().favoriteLayers));
 		return json;
 	}
 
@@ -617,6 +708,16 @@ final class WebMap {
 	private static CommandLibrary.Item find(boolean commands, String name, String text) {
 		return library(commands).stream()
 				.filter(item -> text.equals(item.text()) && name.equals(Objects.requireNonNullElse(item.name(), ""))).findFirst().orElse(null);
+	}
+
+	/** @return whether there is such a layer */
+	static boolean setFavoriteLayer(String id, boolean favorite) {
+		MapLayer layer = Pantograph.layers().get(id);
+		if (layer == null) {
+			return false;
+		}
+		Pantograph.setFavorite(layer, favorite);
+		return true;
 	}
 
 	/** @return whether the item was there */

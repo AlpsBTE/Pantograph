@@ -1,90 +1,205 @@
 package com.alpsbte.pantograph.map.sidebar;
 
+import com.alpsbte.pantograph.Pantograph;
+import com.alpsbte.pantograph.map.LayerPainter;
+import com.alpsbte.pantograph.map.Surroundings;
+import com.alpsbte.pantograph.tiles.LayerStack;
 import com.alpsbte.pantograph.tiles.MapLayer;
+import com.alpsbte.pantograph.ui.Ui;
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.List;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 
-/** Picks the map layer: one radio-button row per layer, with its source as a second line. */
+/**
+ * The layers on the map, topmost first, as in an image editor: clicking one shows or hides it, dragging it changes the
+ * order, and its cross removes it. Those with nothing to show on screen are dimmed. The button above them opens the
+ * menu that adds layers.
+ */
 public final class LayerSection extends SidebarSection {
 
-	private static final int ROW_HEIGHT = 24;
 	private static final int PADDING = 3;
-	private static final int TEXT_LEFT = 18;
+	private static final int BUTTON_HEIGHT = 16;
+	private static final int BUTTON_MARGIN = 6;
+	private static final int ROWS_TOP = PADDING + BUTTON_HEIGHT + PADDING;
+	private static final int ROW_HEIGHT = LayerPainter.ROW_HEIGHT;
+	private static final int GRIP_LEFT = 4;
+	private static final int EYE_LEFT = 10;
+	private static final int LAYER_LEFT = 24;
+	/** Width of the cross's column, on the right. */
+	private static final int REMOVE_WIDTH = 14;
+	/** How far the mouse has to move for a click to become a drag. */
+	private static final int DRAG_THRESHOLD = 3;
 
-	private static final int HOVER = 0x30FFFFFF;
-	private static final int TEXT = 0xFFFFFFFF;
-	private static final int TEXT_UNSELECTED = 0xFFD0D0D0;
-	private static final int RADIO = 0xFFB0B5BC;
-	private static final int RADIO_SELECTED = 0xFF4A90E2;
+	private static final int ROW_HOVER = 0x30FFFFFF;
+	private static final int TEXT_OFF = 0xFF80858C;
 
-	private final List<MapLayer> layers;
-	private final Supplier<MapLayer> selected;
-	private final Consumer<MapLayer> onSelect;
+	private static final String[] GRIP_GLYPH = {"#.#", "...", "#.#", "...", "#.#", "...", "#.#"};
 
-	public LayerSection(List<MapLayer> layers, Supplier<MapLayer> selected, Consumer<MapLayer> onSelect) {
+	private final Runnable onAdd;
+	private final BooleanSupplier adding;
+	private final Surroundings surroundings;
+	private final LayerPainter painter;
+
+	/** The layer the mouse button is held on, or null. */
+	private MapLayer pressed = null;
+	/** Where in its row it is held. */
+	private double pressedAt;
+	/** Where its row is dragged to, down from the first row's place; NaN while it isn't. */
+	private double draggedTo = Double.NaN;
+
+	/**
+	 * @param onAdd  opens or closes the menu that adds layers
+	 * @param adding whether that is open
+	 */
+	public LayerSection(Runnable onAdd, BooleanSupplier adding, Surroundings surroundings, LayerPainter painter) {
 		super("layer", Component.translatable("pantograph.sidebar.layer"));
-		this.layers = layers;
-		this.selected = selected;
-		this.onSelect = onSelect;
+		this.onAdd = onAdd;
+		this.adding = adding;
+		this.surroundings = surroundings;
+		this.painter = painter;
 	}
 
 	@Override
 	public int contentHeight(Font font, int width) {
-		return this.layers.size() * ROW_HEIGHT + 2 * PADDING;
+		// Without layers, a line saying so.
+		return ROWS_TOP + Math.max(1, Pantograph.layerStack().entries().size()) * ROW_HEIGHT + PADDING;
 	}
 
 	@Override
 	public void extractContent(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int mouseX, int mouseY) {
-		MapLayer current = this.selected.get();
-		int textWidth = width - TEXT_LEFT - 4;
-		for (int i = 0; i < this.layers.size(); i++) {
-			MapLayer layer = this.layers.get(i);
-			int top = y + PADDING + i * ROW_HEIGHT;
-			boolean isSelected = layer.id().equals(current.id());
-			if (mouseX >= x && mouseX < x + width && mouseY >= top && mouseY < top + ROW_HEIGHT) {
-				graphics.fill(x, top, x + width, top + ROW_HEIGHT, HOVER);
+		int buttonWidth = width - 2 * BUTTON_MARGIN;
+		boolean buttonHovered = Ui.inside(mouseX, mouseY, x + BUTTON_MARGIN, y + PADDING, buttonWidth, BUTTON_HEIGHT);
+		Component label = Component.translatable("pantograph.layers.add");
+		Ui.button(graphics, font, Component.empty(), x + BUTTON_MARGIN, y + PADDING, buttonWidth, BUTTON_HEIGHT, buttonHovered, true,
+				this.adding.getAsBoolean());
+		int labelLeft = x + (width - font.width(label) - 11) / 2;
+		Ui.glyph(graphics, Ui.PLUS_GLYPH, labelLeft, y + PADDING + (BUTTON_HEIGHT - 7) / 2, Ui.TEXT);
+		graphics.text(font, label, labelLeft + 11, y + PADDING + (BUTTON_HEIGHT - font.lineHeight) / 2 + 1, Ui.TEXT, false);
+
+		List<LayerStack.Entry> entries = Pantograph.layerStack().entries();
+		int rowsTop = y + ROWS_TOP;
+		if (entries.isEmpty()) {
+			graphics.centeredText(font, Component.translatable("pantograph.layers.empty"), x + width / 2,
+					rowsTop + (ROW_HEIGHT - font.lineHeight) / 2, Sidebar.TEXT_DIM);
+			return;
+		}
+		// The others make room where a dragged one would go.
+		int dropAt = this.dragging() ? this.dropIndex() : -1;
+		LayerStack.Entry dragged = null;
+		int place = 0;
+		for (LayerStack.Entry entry : entries) {
+			if (this.dragging() && entry.layer().equals(this.pressed)) {
+				dragged = entry;
+				continue;
 			}
-			drawRadio(graphics, x + 6, top + 4, isSelected);
-			graphics.text(font, fit(font, layer.name(), textWidth), x + TEXT_LEFT, top + 3, isSelected ? TEXT : TEXT_UNSELECTED, false);
-			if (!layer.description().isEmpty()) {
-				graphics.text(font, fit(font, layer.description(), textWidth), x + TEXT_LEFT, top + 3 + font.lineHeight + 1, Sidebar.TEXT_DIM, false);
+			if (place == dropAt) {
+				place++;
+			}
+			this.extractRow(graphics, font, entry, x, rowsTop + place * ROW_HEIGHT, width, false, this.dragging() ? -1 : mouseX, mouseY);
+			place++;
+		}
+		if (dragged != null) {
+			int top = rowsTop + (int) Math.round(this.draggedTo);
+			graphics.fill(x, top, x + width, top + ROW_HEIGHT, Ui.SELECTED);
+			this.extractRow(graphics, font, dragged, x, top, width, true, -1, -1);
+		}
+	}
+
+	private void extractRow(GuiGraphicsExtractor graphics, Font font, LayerStack.Entry entry, int x, int top, int width, boolean dragged,
+			int mouseX, int mouseY) {
+		boolean visible = entry.visible();
+		boolean shows = this.surroundings.shows(entry.layer());
+		boolean hovered = Ui.inside(mouseX, mouseY, x, top, width, ROW_HEIGHT);
+		boolean removeHovered = hovered && onRemove(x, width, mouseX);
+		if (hovered) {
+			graphics.fill(x, top, x + width, top + ROW_HEIGHT, ROW_HOVER);
+		}
+		int glyphTop = top + (ROW_HEIGHT - 7) / 2;
+		Ui.glyph(graphics, GRIP_GLYPH, x + GRIP_LEFT, glyphTop, dragged ? Ui.TEXT : hovered ? Ui.TEXT_DIM : Ui.TEXT_DISABLED);
+		Ui.glyph(graphics, visible ? Ui.EYE_GLYPH : Ui.EYE_CLOSED_GLYPH, x + EYE_LEFT, glyphTop, visible ? Ui.TEXT_SOFT : TEXT_OFF);
+		Ui.glyphCentered(graphics, Ui.DELETE_GLYPH, x + width - REMOVE_WIDTH, top, REMOVE_WIDTH, ROW_HEIGHT,
+				removeHovered ? Ui.DANGER : hovered ? Ui.TEXT_DIM : Ui.TEXT_DISABLED);
+		boolean on = visible && shows;
+		Component hidden = this.painter.draw(graphics, font, entry.layer(), false, x + LAYER_LEFT, top, width - LAYER_LEFT - REMOVE_WIDTH,
+				on ? Ui.TEXT : TEXT_OFF, on ? Sidebar.TEXT_DIM : Ui.TEXT_DISABLED);
+		if (hovered) {
+			Component tooltip = removeHovered ? Component.translatable("pantograph.layers.remove")
+					: mouseX < x + EYE_LEFT ? Component.translatable("pantograph.layers.drag")
+					: mouseX < x + LAYER_LEFT ? Component.translatable(visible ? "pantograph.layers.hide" : "pantograph.layers.show")
+					// Also why it is dimmed though it isn't hidden.
+					: Ui.withHint(hidden, shows ? null : Component.translatable("pantograph.layers.nothing_here"));
+			if (tooltip != null) {
+				Ui.tooltip(graphics, font, tooltip, mouseX, mouseY);
 			}
 		}
+	}
+
+	private static boolean onRemove(int x, int width, double mouseX) {
+		return mouseX >= x + width - REMOVE_WIDTH;
 	}
 
 	@Override
 	public void contentClicked(Font font, int x, int y, int width, double mouseX, double mouseY, int button) {
-		int index = (int) Math.floor((mouseY - y - PADDING) / ROW_HEIGHT);
-		if (index >= 0 && index < this.layers.size()) {
-			this.onSelect.accept(this.layers.get(index));
+		if (button != InputConstants.MOUSE_BUTTON_LEFT) {
+			return;
+		}
+		if (Ui.inside(mouseX, mouseY, x + BUTTON_MARGIN, y + PADDING, width - 2 * BUTTON_MARGIN, BUTTON_HEIGHT)) {
+			this.onAdd.run();
+			return;
+		}
+		List<LayerStack.Entry> entries = Pantograph.layerStack().entries();
+		int index = (int) Math.floor((mouseY - y - ROWS_TOP) / ROW_HEIGHT);
+		if (index < 0 || index >= entries.size()) {
+			return;
+		}
+		MapLayer layer = entries.get(index).layer();
+		if (onRemove(x, width, mouseX)) {
+			Pantograph.layerStack().remove(layer);
+		} else {
+			this.pressed = layer;
+			this.pressedAt = mouseY - y - ROWS_TOP - index * ROW_HEIGHT;
 		}
 	}
 
-	/** A 7×7 round radio button, filled when selected. */
-	private static void drawRadio(GuiGraphicsExtractor graphics, int x, int y, boolean selected) {
-		int color = selected ? RADIO_SELECTED : RADIO;
-		graphics.fill(x + 2, y, x + 5, y + 1, color);
-		graphics.fill(x + 2, y + 6, x + 5, y + 7, color);
-		graphics.fill(x, y + 2, x + 1, y + 5, color);
-		graphics.fill(x + 6, y + 2, x + 7, y + 5, color);
-		graphics.fill(x + 1, y + 1, x + 2, y + 2, color);
-		graphics.fill(x + 5, y + 1, x + 6, y + 2, color);
-		graphics.fill(x + 1, y + 5, x + 2, y + 6, color);
-		graphics.fill(x + 5, y + 5, x + 6, y + 6, color);
-		if (selected) {
-			graphics.fill(x + 2, y + 2, x + 5, y + 5, color);
+	@Override
+	public void contentDragged(int y, double mouseY) {
+		int index = this.pressedIndex();
+		if (index < 0) {
+			return;
+		}
+		double top = mouseY - y - ROWS_TOP - this.pressedAt;
+		if (this.dragging() || Math.abs(top - index * ROW_HEIGHT) >= DRAG_THRESHOLD) {
+			this.draggedTo = Math.clamp(top, 0, (Pantograph.layerStack().entries().size() - 1) * ROW_HEIGHT);
 		}
 	}
 
-	/** The text, cut with "…" if it is wider than {@code width}. */
-	private static String fit(Font font, String text, int width) {
-		if (font.width(text) <= width) {
-			return text;
+	@Override
+	public void contentReleased(boolean cancelled) {
+		int index = this.pressedIndex();
+		if (index >= 0 && !cancelled) {
+			if (this.dragging()) {
+				Pantograph.layerStack().move(this.pressed, this.dropIndex());
+			} else {
+				Pantograph.layerStack().setVisible(this.pressed, !Pantograph.layerStack().entries().get(index).visible());
+			}
 		}
-		return font.plainSubstrByWidth(text, width - font.width("…")) + "…";
+		this.pressed = null;
+		this.draggedTo = Double.NaN;
+	}
+
+	private boolean dragging() {
+		return !Double.isNaN(this.draggedTo);
+	}
+
+	private int dropIndex() {
+		return (int) Math.round(this.draggedTo / ROW_HEIGHT);
+	}
+
+	/** Where the pressed layer is in the stack, or -1. */
+	private int pressedIndex() {
+		return this.pressed == null ? -1 : Pantograph.layerStack().indexOf(this.pressed);
 	}
 }

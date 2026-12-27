@@ -4,6 +4,8 @@ import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.selection.WorldEditSelection;
 import com.alpsbte.pantograph.server.Selections;
+import com.alpsbte.pantograph.ui.ItemList;
+import com.alpsbte.pantograph.ui.Ui;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.List;
@@ -75,6 +77,7 @@ public final class CommandPanel {
 	private static String patternSearch = "";
 
 	private final Font font;
+	private final Runnable onOpen;
 	/** Width of the column of field labels: the widest one in the current language. */
 	private final int labelWidth;
 	private final EditBox patternField;
@@ -102,8 +105,10 @@ public final class CommandPanel {
 	private final List<EditBox> visibleFields = new ArrayList<>();
 	private Component tooltip = null;
 
-	public CommandPanel(Font font) {
+	/** @param onOpen run when it opens */
+	public CommandPanel(Font font, Runnable onOpen) {
 		this.font = font;
+		this.onOpen = onOpen;
 		this.labelWidth = FIELD_LABELS.stream().mapToInt(label -> font.width(Component.translatable("pantograph.commands." + label)) + 4)
 				.reduce(MIN_LABEL_WIDTH, Math::max);
 		this.patternField = this.field("pantograph.commands.pattern_hint", patternText, value -> patternText = value);
@@ -147,6 +152,7 @@ public final class CommandPanel {
 	}
 
 	public void open(Tab which) {
+		this.onOpen.run();
 		open = true;
 		this.editor = null;
 		this.switchTab(which);
@@ -263,12 +269,10 @@ public final class CommandPanel {
 		// Close, top right.
 		int size = TAB_HEIGHT - 2;
 		int closeLeft = this.x + this.width - 1 - size;
-		boolean hovered = Ui.inside(mouseX, mouseY, closeLeft, this.y + 1, size, size);
-		if (hovered) {
-			graphics.fill(closeLeft, this.y + 1, closeLeft + size, this.y + 1 + size, Ui.HOVER);
-			this.tooltip = Component.translatable("pantograph.commands.close").append(Component.literal(" (Esc)").withStyle(ChatFormatting.GRAY));
+		Component closeTooltip = Ui.closeButton(graphics, closeLeft, this.y + 1, size, mouseX, mouseY);
+		if (closeTooltip != null) {
+			this.tooltip = closeTooltip;
 		}
-		Ui.glyphCentered(graphics, Ui.DELETE_GLYPH, closeLeft, this.y + 1, size, size, hovered ? Ui.TEXT : Ui.TEXT_DIM);
 		this.hits.add(new Hit(closeLeft, this.y + 1, size, size, this::close));
 	}
 
@@ -642,8 +646,7 @@ public final class CommandPanel {
 				Blocks.iconOfPattern(pattern), () -> this.openEditor(item));
 		row.star = item.favorite();
 		row.onStar = () -> this.toggleFavorite(item);
-		Component tooltip = Component.literal(item.text());
-		row.tooltip = tooltip.copy().append("\n").append(Component.translatable("pantograph.commands.click_to_edit").withStyle(ChatFormatting.GRAY));
+		row.tooltip = Ui.withHint(Component.literal(item.text()), Component.translatable("pantograph.commands.click_to_edit"));
 		List<ItemList.Action> actions = new ArrayList<>();
 		if (command) {
 			actions.add(new ItemList.Action(Ui.RUN_GLYPH,

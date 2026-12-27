@@ -1,6 +1,6 @@
 package com.alpsbte.pantograph.map;
 
-import com.alpsbte.pantograph.commands.Ui;
+import com.alpsbte.pantograph.ui.Ui;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;

@@ -2,6 +2,7 @@
 	"pantograph.map.center": "Centre on your position",
 	"pantograph.grid.color": "Colour",
 	"pantograph.selection.color": "Colour",
+	"pantograph.layers.favorites": "Favourites",
 	"pantograph.commands.op.center": "Centre",
 	"pantograph.commands.op.center.tooltip": "//center <pattern>\nThe centre block(s) of the selection",
 	"pantograph.commands.group.favorite_patterns": "Favourite patterns",

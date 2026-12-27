@@ -13,6 +13,7 @@ import com.alpsbte.pantograph.players.OtherPlayers;
 import com.alpsbte.pantograph.selection.SelectionOverlay;
 import com.alpsbte.pantograph.map.TileRenderer;
 import com.alpsbte.pantograph.tiles.MapLayer;
+import com.alpsbte.pantograph.tiles.TileSource;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -28,7 +29,7 @@ import org.joml.Matrix3x2f;
 import org.joml.Matrix3x2fStack;
 
 /**
- * The minimap on the HUD: the selected map layer around the player, in a screen corner. North-up, or
+ * The minimap on the HUD: the map's layers around the player, in a screen corner. North-up, or
  * turned so the player's facing direction is up. Below it, optionally, the player's coordinates and a
  * {@link CompassTape} with the real-world direction they face. Hidden while the full map or the debug screen is open.
  */
@@ -143,8 +144,6 @@ public final class Minimap implements HudElement {
 		this.view.setViewport(side * ratio, side * ratio);
 		this.view.setCenter(fix.pos());
 
-		MapLayer layer = Pantograph.layer();
-		MapLayer fallback = Pantograph.layers().fallbackOf(layer);
 		Matrix3x2fStack pose = graphics.pose();
 		pose.pushMatrix();
 		if (rotate) {
@@ -153,10 +152,10 @@ public final class Minimap implements HudElement {
 			pose.rotate((float) Math.toRadians(-heading));
 			pose.translate(-centerX, -centerY);
 		}
-		TileRenderer.Shown shown = TileRenderer.drawLayer(graphics, ratio, this.view,
-				(float) (centerX - side / 2), (float) (centerY - side / 2), layer, fallback);
+		List<MapLayer> shown = TileRenderer.draw(graphics, ratio, this.view,
+				(float) (centerX - side / 2), (float) (centerY - side / 2), Pantograph.layerStack().visible());
 		pose.popMatrix();
-		return shown.credits(layer, fallback, true);
+		return TileRenderer.credits(shown, TileSource::shortAttribution);
 	}
 
 	/** The other players' heads, smaller than on the full map and without names. */

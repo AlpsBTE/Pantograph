@@ -6,9 +6,12 @@ import {latitudeOf} from './view.js';
 const MAX_REQUESTS = 4;
 const MAX_LOADED = 512;
 const RETRY_MILLIS = 15_000;
-const MAX_FALLBACK_LEVELS = 6;
+/** Tile levels to go up looking for a lower-resolution stand-in for a missing tile. */
+const MAX_STAND_IN_LEVELS = 6;
 /** Smallest channel of a "no data" white (TileDownloader.NO_DATA_WHITE_MIN). */
 const NO_DATA_WHITE_MIN = 245;
+/** Fewer white pixels than this part of a tile aren't "no data" (TileDownloader.NO_DATA_MIN_PART). */
+const NO_DATA_MIN_PART = 0.01;
 
 const ancestor = (key, levels) => ({z: key.z - levels, x: key.x >> levels, y: key.y >> levels});
 
@@ -87,67 +90,79 @@ export class TileStore {
 	}
 
 	/**
-	 * Draws a layer. Where it has no imagery, its fallback shows; where the server has no tile this deep, the nearest one
-	 * further up stands in, scaled up.
+	 * Draws the layers, given topmost first. Where one has no imagery, the ones below it show; their tiles are only asked
+	 * for there, not where they are covered or while the tile above is still loading.
 	 *
-	 * @return the layers that put something on screen
+	 * @return the layers to credit: those that put something on screen, or the topmost while nothing is loaded yet
 	 */
-	draw(context, view, layer, fallback) {
+	draw(context, view, layers) {
 		this.frame++;
-		const tiles = this.of(layer);
-		const under = fallback && this.of(fallback);
 		const shown = new Set();
-		for (const place of view.tiles(layer.maxZoom)) {
-			const {key} = place;
-			const own = tiles.covers(key) ? tiles.get(key) : null;
-			const standIn = own?.state === 'notFound' ? this.#standIn(tiles, key) : null;
-			if (under) {
-				const needed = standIn ? standIn.transparent : !own || own.state !== 'loading' && own.state !== 'loaded' || own.transparent;
-				if ((needed || own.state === 'loading') && this.#drawBest(context, under, key, needed, place)) {
-					shown.add(fallback);
+		// One grid for all of them; those that don't go as deep are scaled up in it.
+		for (const place of layers.length > 0 ? view.tiles(Math.max(...layers.map(layer => layer.maxZoom))) : []) {
+			// Down to the first layer that covers what is below it, then drawn from there up.
+			const pieces = [];
+			let request = true;
+			for (const layer of layers) {
+				const {slot, loading} = this.#piece(this.of(layer), place.key, request);
+				if (slot) {
+					pieces.push([layer, slot]);
+					if (!slot.transparent) {
+						break;
+					}
 				}
+				request &&= !loading;
 			}
-			if (own?.state === 'loaded') {
-				blit(context, own, key, place);
-				shown.add(layer);
-			} else if (standIn) {
-				blit(context, standIn, key, place);
-				shown.add(layer);
-			} else if (own?.state === 'loading' && this.#drawBest(context, tiles, key, false, place)) {
+			for (const [layer, slot] of pieces.reverse()) {
+				blit(context, slot, place.key, place);
 				shown.add(layer);
 			}
 		}
 		this.#dropUnwanted();
 		this.#evict();
 		this.#pump();
-		return shown;
+		return shown.size > 0 ? layers.filter(layer => shown.has(layer)) : layers.slice(0, 1);
 	}
 
-	/** The tile, or the part of a loaded one further up; past the layer's deepest zoom, of its deepest tile. */
-	#drawBest(context, tiles, key, request, place) {
-		const first = Math.max(0, key.z - tiles.layer.maxZoom);
-		for (let levels = first; levels <= Math.min(key.z, first + MAX_FALLBACK_LEVELS); levels++) {
-			const source = ancestor(key, levels);
-			const slot = request && levels === first ? tiles.get(source) : tiles.peek(source);
-			if (slot?.state === 'loaded') {
-				blit(context, slot, key, place);
-				return true;
-			}
+	/**
+	 * What a layer has for a place: its tile, or the deepest one there is if the place is deeper than the source goes. Where
+	 * the server has no tile this deep, the nearest one further up stands in, scaled up.
+	 *
+	 * @return {slot (none if it has nothing yet), loading: whether the layer's own tile is still to come}
+	 */
+	#piece(tiles, key, request) {
+		if (!tiles.covers(key)) {
+			return {};
 		}
-		return false;
-	}
-
-	#standIn(tiles, key) {
-		for (let levels = 1; levels <= Math.min(key.z, MAX_FALLBACK_LEVELS); levels++) {
-			const slot = tiles.get(ancestor(key, levels));
+		const own = ancestor(key, Math.max(0, key.z - tiles.layer.maxZoom));
+		if (!request) {
+			return {slot: this.#loaded(tiles, own)};
+		}
+		for (let levels = 0; levels <= Math.min(own.z, MAX_STAND_IN_LEVELS); levels++) {
+			const slot = tiles.get(ancestor(own, levels));
 			if (slot.state === 'loaded') {
-				return slot;
+				return {slot};
+			}
+			if (slot.state === 'loading') {
+				// The one right above a tile that isn't there usually is; further up, the layer more likely has nothing here.
+				return levels <= 1 ? {slot: this.#loaded(tiles, own), loading: true} : {};
 			}
 			if (slot.state !== 'notFound') {
-				return null;
+				return {};
 			}
 		}
-		return null;
+		return {};
+	}
+
+	/** The tile, or the nearest one further up, that is loaded already. */
+	#loaded(tiles, own) {
+		for (let levels = 0; levels <= Math.min(own.z, MAX_STAND_IN_LEVELS); levels++) {
+			const slot = tiles.peek(ancestor(own, levels));
+			if (slot?.state === 'loaded') {
+				return slot;
+			}
+		}
+		return undefined;
 	}
 
 	/** Tiles that were asked for but have left the screen aren't loaded. */
@@ -185,15 +200,9 @@ export class TileStore {
 		slot.number = ++this.requests;
 		const wanted = [...this.running].filter(other => !other.abort.signal.aborted).map(other => other.number);
 		this.running.add(slot);
-		const {layer} = slot.tiles;
 		try {
-			const {status, blob} = await fetchTile(layer.id, slot.key, {page: this.page, number: slot.number, wanted}, slot.abort.signal);
-			if (blob) {
-				await decode(slot, blob, layer);
-			} else {
-				slot.state = status === 404 ? 'notFound' : 'missing';
-				slot.retryAt = status === 404 || status === 422 ? 0 : Date.now() + RETRY_MILLIS;
-			}
+			const {retry, ...loaded} = await loadTile(slot.tiles.layer, slot.key, {page: this.page, number: slot.number, wanted}, slot.abort.signal);
+			Object.assign(slot, loaded, {retryAt: retry ? Date.now() + RETRY_MILLIS : 0});
 		} catch (error) {
 			if (slot.abort.signal.aborted) {
 				slot.tiles.forget(slot);
@@ -208,8 +217,21 @@ export class TileStore {
 	}
 }
 
+/**
+ * Asks the game for a tile.
+ *
+ * @return {state (loaded, notFound or missing), image, transparent, retry: whether it may be there later}
+ */
+export async function loadTile(layer, key, request = {}, signal = undefined) {
+	const {status, blob} = await fetchTile(layer.id, key, request, signal);
+	return blob ? decode(blob, layer) : {state: status === 404 ? 'notFound' : 'missing', retry: status !== 404 && status !== 422};
+}
+
+const isNoDataWhite = (data, i) => Math.min(data[i], data[i + 1], data[i + 2]) >= NO_DATA_WHITE_MIN;
+
 /** Reads the image and what is see-through in it, as TileDownloader does. */
-async function decode(slot, blob, layer) {
+async function decode(blob, layer) {
+	let transparent = false;
 	let image = await createImageBitmap(blob);
 	const {width, height} = image;
 	// JPEGs have no transparency of their own.
@@ -220,31 +242,30 @@ async function decode(slot, blob, layer) {
 		const pixels = context.getImageData(0, 0, width, height);
 		const {data} = pixels;
 		let white = 0;
-		let transparent = false;
 		for (let i = 0; i < data.length; i += 4) {
 			if (data[i + 3] < 255) {
 				transparent = true;
-			} else if (Math.min(data[i], data[i + 1], data[i + 2]) >= NO_DATA_WHITE_MIN) {
+			} else if (isNoDataWhite(data, i)) {
 				white++;
-				if (layer.whiteIsNoData) {
-					data[i + 3] = 0;
-				}
 			}
 		}
 		if (layer.whiteTileIsMissing && white === width * height) {
 			image.close();
-			slot.state = 'missing';
-			return;
+			return {state: 'missing'};
 		}
-		slot.transparent = transparent || layer.whiteIsNoData && white > 0;
-		if (layer.whiteIsNoData && white > 0) {
+		if (layer.whiteIsNoData && white >= NO_DATA_MIN_PART * width * height) {
+			transparent = true;
+			for (let i = 0; i < data.length; i += 4) {
+				if (isNoDataWhite(data, i)) {
+					data[i + 3] = 0;
+				}
+			}
 			context.putImageData(pixels, 0, 0);
 			image.close();
 			image = canvas.transferToImageBitmap();
 		}
 	}
-	slot.image = image;
-	slot.state = 'loaded';
+	return {state: 'loaded', image, transparent};
 }
 
 /** Draws a tile, or the part of a tile further up that covers `key`, at its place. */

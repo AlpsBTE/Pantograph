@@ -1,4 +1,4 @@
-package com.alpsbte.pantograph.commands;
+package com.alpsbte.pantograph.ui;
 
 import java.util.List;
 import java.util.Objects;
@@ -8,46 +8,103 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * A scrollable list of rows under group headers: an optional favourite star, an icon, a title, a dimmer
- * detail and small action buttons on the right. Rebuilt by its owner every frame; clicks are matched against
- * what was drawn last. GUI units.
+ * A scrollable list of rows under group headers: an optional favourite star, an icon, a title, a dimmer detail and small
+ * action buttons on the right; or taller ones with something of the owner's in them, the star and a glyph on the right.
+ * Headers can fold their group. Its owner sets the rows again when they change; clicks are matched against what was drawn last. GUI units.
  */
-final class ItemList {
+public final class ItemList {
 
-	static final int ROW_HEIGHT = 18;
-	static final int HEADER_HEIGHT = 13;
+	private static final int ROW_HEIGHT = 18;
+	private static final int HEADER_HEIGHT = 13;
+	/** Of the headers with a note. */
+	private static final int SECTION_HEIGHT = 15;
+	/** Of the star's and the glyph's columns in a tall row. */
+	private static final int TALL_BUTTON_WIDTH = 14;
 	private static final int ACTION_WIDTH = 13;
 	private static final int SCROLL_STEP = ROW_HEIGHT * 2;
 
 	/** A small button on the right of a row. */
-	record Action(String[] glyph, Component tooltip, int color, int hoverColor, Runnable run) {}
+	public record Action(String[] glyph, Component tooltip, int color, int hoverColor, Runnable run) {}
 
-	static final class Row {
+	/** Draws the content of a tall row. */
+	@FunctionalInterface
+	public interface Content {
+		/** @return a tooltip for it, or null */
+		Component draw(GuiGraphicsExtractor graphics, Font font, int x, int top, int width);
+	}
+
+	public static final class Row {
 		final Component header;
-		String title = "";
-		int titleColor = Ui.TEXT;
-		String detail = "";
-		ItemStack icon = ItemStack.EMPTY;
+		/** On the right of a header; null for a simple one. */
+		Component note = null;
+		int noteColor = Ui.TEXT_DIM;
+		/** Whether the header's group is open; null if it can't be folded. */
+		Boolean open = null;
+		/** Makes it a tall row, with this in place of icon, title and detail. */
+		Content content = null;
+		int contentHeight;
+		/** On the right of a tall row, showing what a click does. */
+		public String[] glyph = null;
+		public int glyphColor = Ui.TEXT_DIM;
+		public String title = "";
+		public int titleColor = Ui.TEXT;
+		public String detail = "";
+		public ItemStack icon = ItemStack.EMPTY;
 		/** null: no star; else whether it's a favourite. */
-		Boolean star = null;
-		Runnable onStar = null;
-		List<Action> actions = List.of();
+		public Boolean star = null;
+		public Runnable onStar = null;
+		public List<Action> actions = List.of();
 		/** Run when the row (not one of its buttons) is clicked, or with Tab/Enter while highlighted. */
-		Runnable onClick = null;
-		Component tooltip = null;
+		public Runnable onClick = null;
+		public Component tooltip = null;
 		/** Shown in place of the tooltip; the row can't be clicked. */
-		Component disabledReason = null;
-		boolean selected = false;
+		public Component disabledReason = null;
+		public boolean selected = false;
+		/** Whether Tab and Enter leave it alone unless it is highlighted. */
+		public boolean onlyIfHighlighted = false;
+		/** Whether there is room for an icon, with or without one. */
+		boolean indented = true;
 
 		private Row(Component header) {
 			this.header = header;
 		}
 
-		static Row header(Component title) {
+		public static Row header(Component title) {
 			return new Row(title);
 		}
 
-		static Row item(String title, String detail, ItemStack icon, Runnable onClick) {
+		/**
+		 * A header with a note on the right.
+		 *
+		 * @param open   whether its group is open, or null if it always is
+		 * @param onFold opens or closes it, or null
+		 */
+		public static Row section(Component title, Component note, int noteColor, Boolean open, Runnable onFold) {
+			Row row = new Row(title);
+			row.note = note;
+			row.noteColor = noteColor;
+			row.open = open;
+			row.onClick = onFold;
+			row.onlyIfHighlighted = true;
+			return row;
+		}
+
+		/** A line that only says something. */
+		public static Row note(String text) {
+			Row row = item(text, "", null, null);
+			row.titleColor = Ui.TEXT_DIM;
+			row.indented = false;
+			return row;
+		}
+
+		public static Row tall(int height, Content content, Runnable onClick) {
+			Row row = item("", "", null, onClick);
+			row.content = content;
+			row.contentHeight = height;
+			return row;
+		}
+
+		public static Row item(String title, String detail, ItemStack icon, Runnable onClick) {
 			Row row = new Row(null);
 			row.title = title;
 			row.detail = detail == null ? "" : detail;
@@ -57,11 +114,14 @@ final class ItemList {
 		}
 
 		boolean selectable() {
-			return this.header == null && this.onClick != null && this.disabledReason == null;
+			return this.onClick != null && this.disabledReason == null;
 		}
 
 		int height() {
-			return this.header != null ? HEADER_HEIGHT : ROW_HEIGHT;
+			if (this.header != null) {
+				return this.note == null ? HEADER_HEIGHT : SECTION_HEIGHT;
+			}
+			return this.content == null ? ROW_HEIGHT : this.contentHeight;
 		}
 	}
 
@@ -79,7 +139,7 @@ final class ItemList {
 	/**
 	 * The rows to show. A different key (e.g. a new search) scrolls back to the top and forgets the highlight.
 	 */
-	void setRows(List<Row> rows, Object key) {
+	public void setRows(List<Row> rows, Object key) {
 		if (!Objects.equals(key, this.contentKey)) {
 			this.contentKey = key;
 			this.scroll = 0;
@@ -96,15 +156,15 @@ final class ItemList {
 		}
 	}
 
-	void setEmptyText(Component text) {
+	public void setEmptyText(Component text) {
 		this.emptyText = text;
 	}
 
-	boolean contains(double mouseX, double mouseY) {
+	public boolean contains(double mouseX, double mouseY) {
 		return Ui.inside(mouseX, mouseY, this.x, this.y, this.width, this.height);
 	}
 
-	void extract(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int height, int mouseX, int mouseY) {
+	public void extract(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int height, int mouseX, int mouseY) {
 		this.x = x;
 		this.y = y;
 		this.width = width;
@@ -152,6 +212,13 @@ final class ItemList {
 	private Component extractRow(GuiGraphicsExtractor graphics, Font font, Row row, boolean highlighted, int x, int top, int width,
 			int mouseX, int mouseY) {
 		boolean hovered = mouseX >= 0;
+		if (row.note != null) {
+			extractSection(graphics, font, row, hovered || highlighted, x, top, width);
+			return row.tooltip;
+		}
+		if (row.content != null) {
+			return extractTallRow(graphics, font, row, highlighted, x, top, width, mouseX);
+		}
 		if (row.header != null) {
 			graphics.text(font, row.header, x + 5, top + 4, Ui.TEXT_DIM, false);
 			graphics.fill(x + 5 + font.width(row.header) + 4, top + 8, x + width - 5, top + 9, Ui.SEPARATOR);
@@ -171,14 +238,14 @@ final class ItemList {
 			int color = row.star ? Ui.STAR : starHovered ? Ui.STAR_OFF_HOVER : Ui.STAR_OFF;
 			Ui.glyph(graphics, Ui.STAR_GLYPH, left, top + 5, color);
 			if (starHovered) {
-				tooltip = Component.translatable(row.star ? "pantograph.commands.unfavorite" : "pantograph.commands.favorite");
+				tooltip = starTooltip(row);
 			}
 			left += 11;
 		}
 		if (!row.icon.isEmpty()) {
 			graphics.item(row.icon, left, top + 1);
 		}
-		left += 19;
+		left += row.indented ? 19 : 1;
 
 		// Actions from the right.
 		int right = x + width - 3;
@@ -209,8 +276,56 @@ final class ItemList {
 		return tooltip;
 	}
 
+	private static Component starTooltip(Row row) {
+		return Component.translatable(row.star ? "pantograph.commands.unfavorite" : "pantograph.commands.favorite");
+	}
+
+	/** A header with a note, on a band if its group is open. */
+	private static void extractSection(GuiGraphicsExtractor graphics, Font font, Row row, boolean hovered, int x, int top, int width) {
+		boolean open = !Boolean.FALSE.equals(row.open);
+		if (hovered && row.onClick != null) {
+			graphics.fill(x, top, x + width, top + SECTION_HEIGHT, Ui.HOVER);
+		} else if (open) {
+			graphics.fill(x, top, x + width, top + SECTION_HEIGHT, Ui.HEADER);
+		}
+		int left = x + 5;
+		if (row.open != null) {
+			Ui.arrow(graphics, left, top + SECTION_HEIGHT / 2, open, Ui.TEXT_SOFT);
+			left += 9;
+		}
+		int textTop = top + (SECTION_HEIGHT - font.lineHeight) / 2 + 1;
+		int noteLeft = x + width - 5 - font.width(row.note);
+		graphics.text(font, Ui.fit(font, row.header.getString(), noteLeft - 4 - left), left, textTop, open ? Ui.TEXT_DIM : Ui.TEXT_SOFT, false);
+		graphics.text(font, row.note, noteLeft, textTop, row.noteColor, false);
+	}
+
+	/** @return the tooltip for the mouse position, if over this row */
+	private static Component extractTallRow(GuiGraphicsExtractor graphics, Font font, Row row, boolean highlighted, int x, int top, int width,
+			int mouseX) {
+		boolean hovered = mouseX >= 0;
+		if (hovered || highlighted) {
+			graphics.fill(x, top, x + width, top + row.contentHeight, Ui.HOVER);
+		}
+		int starLeft = tallStarLeft(x, width);
+		Component hidden = row.content.draw(graphics, font, x + 4, top, starLeft - 2 - (x + 4));
+		boolean starHovered = hovered && onTallStar(x, width, mouseX);
+		Ui.glyphCentered(graphics, Ui.STAR_GLYPH, starLeft, top, TALL_BUTTON_WIDTH, row.contentHeight,
+				row.star ? Ui.STAR : starHovered ? Ui.STAR_OFF_HOVER : Ui.STAR_OFF);
+		Ui.glyphCentered(graphics, row.glyph, starLeft + TALL_BUTTON_WIDTH, top, TALL_BUTTON_WIDTH, row.contentHeight, row.glyphColor);
+		return starHovered ? starTooltip(row) : Ui.withHint(hidden, row.tooltip);
+	}
+
+	private static int tallStarLeft(int x, int width) {
+		return x + width - 2 - 2 * TALL_BUTTON_WIDTH;
+	}
+
+	private static boolean onTallStar(int x, int width, double mouseX) {
+		int left = tallStarLeft(x, width);
+		return mouseX >= left && mouseX < left + TALL_BUTTON_WIDTH;
+	}
+
 	/** @return whether the click was inside the list (it is then used up) */
-	boolean mouseClicked(double mouseX, double mouseY) {
+	public boolean mouseClicked(double mouseX, double mouseY) {
 		if (!this.contains(mouseX, mouseY)) {
 			return false;
 		}
@@ -220,7 +335,12 @@ final class ItemList {
 		for (Row row : this.rows) {
 			int rowHeight = row.height();
 			if (mouseY >= top && mouseY < top + rowHeight) {
-				if (row.header != null) {
+				if (row.header != null || row.content != null) {
+					if (row.content != null && onTallStar(this.x, rowWidth, mouseX)) {
+						row.onStar.run();
+					} else if (row.selectable()) {
+						row.onClick.run();
+					}
 					return true;
 				}
 				int right = this.x + rowWidth - 3;
@@ -246,7 +366,7 @@ final class ItemList {
 		return true;
 	}
 
-	boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
 		if (!this.contains(mouseX, mouseY)) {
 			return false;
 		}
@@ -255,7 +375,7 @@ final class ItemList {
 	}
 
 	/** Moves the keyboard highlight to the next (+1) or previous (−1) row that can be picked. */
-	void moveHighlight(int direction) {
+	public void moveHighlight(int direction) {
 		int index = this.highlighted;
 		for (int step = 0; step < this.rows.size(); step++) {
 			index += direction;
@@ -275,13 +395,13 @@ final class ItemList {
 	 *
 	 * @return whether there was one
 	 */
-	boolean pickHighlighted() {
+	public boolean pickHighlighted() {
 		if (this.highlighted >= 0 && this.highlighted < this.rows.size() && this.rows.get(this.highlighted).selectable()) {
 			this.rows.get(this.highlighted).onClick.run();
 			return true;
 		}
 		for (Row row : this.rows) {
-			if (row.selectable()) {
+			if (row.selectable() && !row.onlyIfHighlighted) {
 				row.onClick.run();
 				return true;
 			}
@@ -297,7 +417,7 @@ final class ItemList {
 		int rowHeight = this.rows.get(index).height();
 		if (top < this.scroll) {
 			// Show the group header above the first row too.
-			this.scroll = index > 0 && this.rows.get(index - 1).header != null ? top - HEADER_HEIGHT : top;
+			this.scroll = index > 0 && this.rows.get(index - 1).header != null ? top - this.rows.get(index - 1).height() : top;
 		} else if (top + rowHeight > this.scroll + this.height) {
 			this.scroll = top + rowHeight - this.height;
 		}

@@ -7,6 +7,7 @@ import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.server.Selections;
+import com.alpsbte.pantograph.tiles.GeoBounds;
 import com.alpsbte.pantograph.tiles.TileDownloader;
 import com.alpsbte.pantograph.tiles.TileFetcher;
 import com.alpsbte.pantograph.commands.ServerCompletions;
@@ -73,7 +74,7 @@ public final class BrowserBridge {
 	private static final long GAME_TIMEOUT_MILLIS = 3_000;
 	/** How long setting a corner waits for the server's answer before answering "being set". */
 	private static final long ANSWER_TIMEOUT_MILLIS = 5_000;
-	private static final Gson GSON = new Gson();
+	static final Gson GSON = new Gson();
 
 	/** Whether the bridge runs: the port it listens on, or why it doesn't. */
 	public record State(boolean enabled, int port, boolean running) {}
@@ -337,6 +338,27 @@ public final class BrowserBridge {
 			case "library/save", "library/delete", "library/favorite" -> {
 				requireMethod(method, "POST");
 				return library(path, readBody(exchange));
+			}
+			case "layers/favorite" -> {
+				requireMethod(method, "POST");
+				JsonObject body = readBody(exchange);
+				String id = string(body, "id");
+				boolean favorite = flag(body, "favorite");
+				if (!onGame(() -> WebMap.setFavoriteLayer(id, favorite))) {
+					throw new RequestException(404, "No such layer");
+				}
+				JsonObject answer = new JsonObject();
+				answer.addProperty("ok", true);
+				return answer;
+			}
+			case "layers/near" -> {
+				requireMethod(method, "GET");
+				Map<String, String> query = query(exchange);
+				GeoPos center = target(query.get("lat"), query.get("lon"));
+				GeoPos southWest = target(query.get("south"), query.get("west"));
+				GeoPos northEast = target(query.get("north"), query.get("east"));
+				GeoBounds area = new GeoBounds(southWest.lat(), southWest.lon(), northEast.lat(), northEast.lon());
+				return WebMap.layersNear(center, area);
 			}
 			case "selection/type", "selection/clear", "selection/remove-point" -> {
 				requireMethod(method, "POST");

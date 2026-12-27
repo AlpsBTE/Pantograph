@@ -3,11 +3,15 @@ package com.alpsbte.pantograph.map;
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.tiles.MapLayer;
 import com.alpsbte.pantograph.tiles.TileKey;
+import com.alpsbte.pantograph.tiles.TileSource;
 import com.alpsbte.pantograph.tiles.TileTextures;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import java.util.List;
+import java.util.function.Function;
+import java.util.stream.IntStream;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.joml.Matrix3x2fStack;
 
@@ -18,35 +22,49 @@ import org.joml.Matrix3x2fStack;
 public final class TileRenderer {
 
 	/** Tile levels to go up looking for a lower-resolution stand-in for a missing tile. */
-	private static final int MAX_FALLBACK_LEVELS = 6;
+	private static final int MAX_STAND_IN_LEVELS = 6;
+
+	/**
+	 * What a layer has for one square of the map.
+	 *
+	 * @param texture     its tile there, or one further up; null if it has nothing (yet)
+	 * @param tile        which tile that is
+	 * @param transparent whether what is below shows through
+	 * @param loading     whether the layer's own tile is still to come
+	 */
+	private record Piece(GpuTextureView texture, TileKey tile, boolean transparent, boolean loading) {
+		static final Piece NOTHING = new Piece(null, null, true, false);
+	}
 
 	private TileRenderer() {}
 
 	/**
-	 * Draws the visible tiles of a layer. Where the layer has no imagery (outside its bounds, a
-	 * missing tile, or transparent "no data" pixels) its fallback layer is drawn underneath. Fallback
-	 * tiles are only requested there, not while the layer's own tile is still loading.
-	 *
-	 * <p>Where the server has no tile this deep (it answered "not found"), the layer's nearest tile
-	 * further up stands in, scaled up, as past the source's max zoom: national orthophotos often have
-	 * their deepest zoom only in some cities. Outside the imagery that tile is "no data" too, so the
-	 * fallback layer still shows there.
+	 * Draws the visible tiles of the layers. Where a layer has no imagery (outside its area, a missing tile, or
+	 * transparent "no data" pixels), the ones below it show. Tiles of a lower layer are only requested there, not where
+	 * it is covered or while the tile above is still loading.
 	 *
 	 * @param ratio   screen pixels per GUI unit (the view works in screen pixels)
 	 * @param originX GUI position of the view's top left corner
-	 * @return which of the two layers actually put imagery on screen, for the credits
+	 * @param layers  topmost first
+	 * @return the layers to credit: those that put imagery on screen, or the topmost while nothing is loaded yet
 	 */
-	public static Shown drawLayer(GuiGraphicsExtractor graphics, double ratio, MapView view, float originX, float originY,
-			MapLayer layer, MapLayer fallback) {
-		TileTextures tiles = Pantograph.tiles(layer);
-		TileTextures fallbackTiles = fallback == null ? null : Pantograph.tiles(fallback);
-		tiles.beginFrame();
-		if (fallbackTiles != null) {
-			fallbackTiles.beginFrame();
+	public static List<MapLayer> draw(GuiGraphicsExtractor graphics, double ratio, MapView view, float originX, float originY,
+			List<MapLayer> layers) {
+		if (layers.isEmpty()) {
+			return List.of();
 		}
-		boolean layerShown = false;
-		boolean fallbackShown = false;
-		MapView.TileLayout layout = view.layout(view.tileZoom(layer.source().maxZoom()));
+		int count = layers.size();
+		TileTextures[] tiles = new TileTextures[count];
+		int maxZoom = 0;
+		for (int i = 0; i < count; i++) {
+			tiles[i] = Pantograph.tiles(layers.get(i));
+			tiles[i].beginFrame();
+			maxZoom = Math.max(maxZoom, layers.get(i).source().maxZoom());
+		}
+		boolean[] shown = new boolean[count];
+		Piece[] pieces = new Piece[count];
+		// One grid for all of them; those that don't go as deep are scaled up in it.
+		MapView.TileLayout layout = view.layout(view.tileZoom(maxZoom));
 		int perSide = layout.tilesPerSide();
 
 		for (int row = 0; row < layout.rows(); row++) {
@@ -55,122 +73,96 @@ public final class TileRenderer {
 				continue;
 			}
 			for (int col = 0; col < layout.columns(); col++) {
-				TileKey key = new TileKey(layout.tileZoom(), Math.floorMod(layout.firstX() + col, perSide), tileY);
+				TileKey square = new TileKey(layout.tileZoom(), Math.floorMod(layout.firstX() + col, perSide), tileY);
+				// Down to the first layer that covers what is below it, then drawn from there up.
+				int depth = 0;
+				boolean request = true;
+				boolean covered = false;
+				while (depth < count && !covered) {
+					Piece piece = pieceOf(layers.get(depth), tiles[depth], square, request);
+					pieces[depth++] = piece;
+					covered = !piece.transparent();
+					request &= !piece.loading();
+				}
 				double x = layout.originX() + col * layout.tileSize();
 				double y = layout.originY() + row * layout.tileSize();
-
-				boolean covered = layer.covers(key);
-				GpuTextureView own = covered ? tiles.get(key) : null;
-				TileKey standIn = covered && own == null && tiles.isNotFound(key) ? standInFor(tiles, key) : null;
-				if (fallbackTiles != null) {
-					TileTextures.State state = covered ? tiles.state(key) : TileTextures.State.MISSING;
-					boolean needed = standIn != null ? tiles.isTransparent(standIn)
-							: state == TileTextures.State.MISSING || tiles.isTransparent(key);
-					// While the layer's tile loads, show the fallback only if it is already there.
-					if ((needed || state == TileTextures.State.LOADING)
-							&& drawTile(graphics, ratio, originX, originY, fallbackTiles, fallback, key, needed, x, y, layout.tileSize())) {
-						fallbackShown = true;
+				while (--depth >= 0) {
+					if (pieces[depth].texture() != null) {
+						blit(graphics, ratio, originX, originY, pieces[depth], square, x, y, layout.tileSize());
+						shown[depth] = true;
 					}
 				}
-				if (own != null) {
-					blitTile(graphics, ratio, originX, originY, own, 0, 1, 0, 1, x, y, layout.tileSize());
-					layerShown = true;
-				} else if (standIn != null) {
-					blitPart(graphics, ratio, originX, originY, tiles.peek(standIn), key, standIn, x, y, layout.tileSize());
-					layerShown = true;
-				} else if (covered && tiles.state(key) == TileTextures.State.LOADING) {
-					// Loading: a lower-resolution stand-in from the tiles above, if loaded. Not for a missing
-					// tile, unless the server has none this deep (above): elsewhere the fallback layer belongs.
-					layerShown |= drawTile(graphics, ratio, originX, originY, tiles, layer, key, false, x, y, layout.tileSize());
-				}
 			}
 		}
-		return new Shown(layerShown, fallbackShown);
+		List<MapLayer> credited = IntStream.range(0, count).filter(i -> shown[i]).mapToObj(layers::get).toList();
+		return credited.isEmpty() ? layers.subList(0, 1) : credited;
+	}
+
+	/** The credits of layers, each once: {@link TileSource#attribution} or {@link TileSource#shortAttribution}. */
+	public static List<String> credits(List<MapLayer> layers, Function<TileSource, String> credit) {
+		return layers.stream().map(MapLayer::source).map(credit).filter(text -> !text.isBlank()).distinct().toList();
 	}
 
 	/**
-	 * Which layers put imagery on screen.
+	 * What a layer has for a square: its tile, or the deepest one there is if the square is deeper than the source goes.
 	 *
-	 * @param layer    the selected layer
-	 * @param fallback its fallback
+	 * <p>Where the server has no tile this deep (it answered "not found"), the layer's nearest tile further up stands
+	 * in, scaled up: national orthophotos often have their deepest zoom only in some cities. Outside the imagery that
+	 * tile is "no data" too, so what is below still shows there.
+	 *
+	 * @param request whether to ask for tiles that aren't loaded
 	 */
-	public record Shown(boolean layer, boolean fallback) {
-
-		/** The credits to show: of each layer on screen; the selected layer's while nothing is loaded yet. */
-		public java.util.List<String> credits(MapLayer selected, MapLayer fallbackLayer, boolean shortForm) {
-			java.util.List<String> credits = new java.util.ArrayList<>();
-			if (this.layer || !this.fallback) {
-				credits.add(shortForm ? selected.source().shortAttribution() : selected.source().attribution());
-			}
-			if (this.fallback && fallbackLayer != null) {
-				credits.add(shortForm ? fallbackLayer.source().shortAttribution() : fallbackLayer.source().attribution());
-			}
-			credits.removeIf(String::isBlank);
-			return credits;
+	private static Piece pieceOf(MapLayer layer, TileTextures tiles, TileKey square, boolean request) {
+		if (!layer.covers(square)) {
+			return Piece.NOTHING;
 		}
-	}
-
-	/**
-	 * Draws the area of {@code key} from a layer: its tile (requested if {@code request}), else the
-	 * matching part of a loaded tile further up. Deeper than the layer goes, the matching part of its
-	 * deepest tile is used.
-	 *
-	 * @return whether anything was drawn
-	 */
-	private static boolean drawTile(GuiGraphicsExtractor graphics, double ratio, float originX, float originY, TileTextures tiles, MapLayer layer, TileKey key,
-			boolean request, double x, double y, double size) {
-		int maxZoom = layer.source().maxZoom();
-		int first = Math.max(0, key.z() - maxZoom);
-		for (int levels = first; levels <= Math.min(key.z(), first + MAX_FALLBACK_LEVELS); levels++) {
-			TileKey source = key.ancestor(levels);
-			boolean deepest = levels == first;
-			GpuTextureView texture = request && deepest ? tiles.get(source) : tiles.peek(source);
+		TileKey own = square.ancestor(Math.max(0, square.z() - layer.source().maxZoom()));
+		if (!request) {
+			return loadedPiece(tiles, own, false);
+		}
+		for (int levels = 0; levels <= Math.min(own.z(), MAX_STAND_IN_LEVELS); levels++) {
+			TileKey tile = own.ancestor(levels);
+			GpuTextureView texture = tiles.get(tile);
 			if (texture != null) {
-				blitPart(graphics, ratio, originX, originY, texture, key, source, x, y, size);
-				return true;
+				return new Piece(texture, tile, tiles.isTransparent(tile), false);
+			}
+			if (tiles.isLoading(tile)) {
+				// The one right above a tile that isn't there usually is; further up, the layer more likely has nothing here.
+				return levels <= 1 ? loadedPiece(tiles, own, true) : Piece.NOTHING;
+			}
+			if (!tiles.isNotFound(tile)) {
+				// Failed, or a blank one that marks "no map here".
+				return Piece.NOTHING;
 			}
 		}
-		return false;
+		return Piece.NOTHING;
 	}
 
-	/**
-	 * The nearest loaded tile above one the server doesn't have, past others it doesn't have either;
-	 * requests the next one up if it isn't known yet. Null while there is none (yet), or a tile on the
-	 * way failed otherwise (a blank one marks "no map here": the fallback layer belongs there).
-	 */
-	private static TileKey standInFor(TileTextures tiles, TileKey key) {
-		for (int levels = 1; levels <= Math.min(key.z(), MAX_FALLBACK_LEVELS); levels++) {
-			TileKey up = key.ancestor(levels);
-			if (tiles.get(up) != null) {
-				return up;
-			}
-			if (!tiles.isNotFound(up)) {
-				return null;
+	/** The tile, or the nearest one further up, that is loaded already. */
+	private static Piece loadedPiece(TileTextures tiles, TileKey own, boolean loading) {
+		for (int levels = 0; levels <= Math.min(own.z(), MAX_STAND_IN_LEVELS); levels++) {
+			TileKey tile = own.ancestor(levels);
+			GpuTextureView texture = tiles.peek(tile);
+			if (texture != null) {
+				return new Piece(texture, tile, tiles.isTransparent(tile), loading);
 			}
 		}
-		return null;
+		return new Piece(null, null, true, loading);
 	}
 
-	/** Draws the part of {@code source}'s texture, a tile further up, that covers {@code key}. */
-	private static void blitPart(GuiGraphicsExtractor graphics, double ratio, float originX, float originY, GpuTextureView texture,
-			TileKey key, TileKey source, double x, double y, double size) {
-		int levels = key.z() - source.z();
-		float part = 1f / (1 << levels);
-		float u0 = (key.x() - (source.x() << levels)) * part;
-		float v0 = (key.y() - (source.y() << levels)) * part;
-		blitTile(graphics, ratio, originX, originY, texture, u0, u0 + part, v0, v0 + part, x, y, size);
-	}
-
-	/** Draws (part of) a tile texture into the screen square at {@code x}, {@code y} (screen pixels). */
-	private static void blitTile(GuiGraphicsExtractor graphics, double ratio, float originX, float originY, GpuTextureView texture, float u0, float u1, float v0, float v1,
+	/** Draws the part of a tile that covers {@code square} into its place at {@code x}, {@code y} (screen pixels). */
+	private static void blit(GuiGraphicsExtractor graphics, double ratio, float originX, float originY, Piece piece, TileKey square,
 			double x, double y, double size) {
+		int levels = square.z() - piece.tile().z();
+		float part = 1f / (1 << levels);
+		float u = (square.x() - (piece.tile().x() << levels)) * part;
+		float v = (square.y() - (piece.tile().y() << levels)) * part;
 		GpuSampler sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 		Matrix3x2fStack pose = graphics.pose();
 		pose.pushMatrix();
 		pose.translate(originX + (float) (x / ratio), originY + (float) (y / ratio));
 		pose.scale((float) (size / ratio / MapView.TILE_SIZE));
-		graphics.blit(texture, sampler, 0, 0, MapView.TILE_SIZE, MapView.TILE_SIZE, u0, u1, v0, v1);
+		graphics.blit(piece.texture(), sampler, 0, 0, MapView.TILE_SIZE, MapView.TILE_SIZE, u, u + part, v, v + part);
 		pose.popMatrix();
 	}
-
 }

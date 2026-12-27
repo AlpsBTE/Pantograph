@@ -1,0 +1,193 @@
+package com.alpsbte.pantograph.tiles;
+
+import com.alpsbte.pantograph.projection.GeoPos;
+import com.google.gson.reflect.TypeToken;
+import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
+import java.awt.geom.Rectangle2D;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** The outline of a country, or of several: closed lines, one inside another being a hole. Thread-safe. */
+public final class Outline {
+
+	private static final int MAX_REMEMBERED = 4096;
+	/** Around the equator, in km: the width of the Web Mercator square there. */
+	private static final double EQUATOR = 40_075;
+
+	/** Makes a pixel of a tile see-through. */
+	@FunctionalInterface
+	public interface Eraser {
+		void erase(int x, int y);
+	}
+
+	/** Each line's x and y in turn, as Web Mercator from 0 to 1 across the world: tiles are squares in it. */
+	private final double[][] lines;
+	/** The rectangle around each line: {least x, least y, greatest x, greatest y}. */
+	private final double[][] boxes;
+	private final Path2D.Double path = new Path2D.Double(Path2D.WIND_EVEN_ODD);
+	/** The map asks for every tile on screen in every frame. */
+	private final Map<TileKey, Boolean> touched = new ConcurrentHashMap<>();
+
+	/** @param lines per line its points, as {longitude, latitude} in degrees; the last one connects to the first */
+	Outline(double[][][] lines) {
+		this.lines = new double[lines.length][];
+		this.boxes = new double[lines.length][];
+		for (int i = 0; i < lines.length; i++) {
+			double[] line = new double[lines[i].length * 2];
+			double[] box = {1, 1, 0, 0};
+			for (int j = 0; j < lines[i].length; j++) {
+				line[2 * j] = Mercator.x(lines[i][j][0]);
+				line[2 * j + 1] = Mercator.y(lines[i][j][1]);
+				if (j == 0) {
+					this.path.moveTo(line[0], line[1]);
+				} else {
+					this.path.lineTo(line[2 * j], line[2 * j + 1]);
+				}
+			}
+			for (int j = 0; j < line.length; j++) {
+				box[j % 2] = Math.min(box[j % 2], line[j]);
+				box[2 + j % 2] = Math.max(box[2 + j % 2], line[j]);
+			}
+			this.path.closePath();
+			this.lines[i] = line;
+			this.boxes[i] = box;
+		}
+	}
+
+	/** One of the mod's own outlines. */
+	static Outline load(String name) {
+		return new Outline(Assets.read("outline/" + name + ".json", TypeToken.get(double[][][].class)));
+	}
+
+	/** The rectangle around it. */
+	public GeoBounds bounds() {
+		Rectangle2D box = this.path.getBounds2D();
+		return new GeoBounds(Mercator.latitudeOf(box.getMaxY()), Mercator.longitudeOf(box.getMinX()),
+				Mercator.latitudeOf(box.getMinY()), Mercator.longitudeOf(box.getMaxX()));
+	}
+
+	public boolean contains(GeoPos pos) {
+		return this.path.contains(Mercator.x(pos.lon()), Mercator.y(pos.lat()));
+	}
+
+	/** Whether any of the tile is inside. */
+	public boolean touches(TileKey key) {
+		Boolean known = this.touched.get(key);
+		if (known == null) {
+			double size = 1.0 / TileKey.tilesPerSide(key.z());
+			known = this.path.intersects(key.x() * size, key.y() * size, size, size);
+			if (this.touched.size() >= MAX_REMEMBERED) {
+				this.touched.clear();
+			}
+			this.touched.put(key, known);
+		}
+		return known;
+	}
+
+	/** Whether any of an area is inside. */
+	public boolean touches(GeoBounds area) {
+		double x = Mercator.x(area.minLon());
+		double y = Mercator.y(area.maxLat());
+		return this.path.intersects(x, y, Mercator.x(area.maxLon()) - x, Mercator.y(area.minLat()) - y);
+	}
+
+	/** Whether a place is inside, or no further away than a distance in km. */
+	public boolean isWithin(GeoPos pos, double km) {
+		return this.distance(pos, 2 * km) <= km;
+	}
+
+	/**
+	 * How far a place is from what is inside, in km; 0 inside. Right for places nearby, and good enough to compare others.
+	 *
+	 * @param within for more than this, any answer that is more will do
+	 */
+	public double distance(GeoPos pos, double within) {
+		double x = Mercator.x(pos.lon());
+		double y = Mercator.y(pos.lat());
+		if (this.path.contains(x, y)) {
+			return 0;
+		}
+		// The size of a kilometre in the projection depends on the latitude.
+		double scale = EQUATOR * Math.cos(Math.toRadians(pos.lat()));
+		double best = within / scale * (within / scale);
+		// Also around the back of the world.
+		for (int turn = -1; turn <= 1; turn++) {
+			for (int i = 0; i < this.lines.length; i++) {
+				double[] box = this.boxes[i];
+				if (square(Math.max(0, Math.max(box[0] - x - turn, x + turn - box[2])))
+						+ square(Math.max(0, Math.max(box[1] - y, y - box[3]))) < best) {
+					best = Math.min(best, squareDistance(this.lines[i], x + turn, y));
+				}
+			}
+		}
+		return Math.sqrt(best) * scale;
+	}
+
+	private static double squareDistance(double[] line, double x, double y) {
+		double best = Double.POSITIVE_INFINITY;
+		double fromX = line[line.length - 2];
+		double fromY = line[line.length - 1];
+		for (int i = 0; i < line.length; i += 2) {
+			best = Math.min(best, Line2D.ptSegDistSq(fromX, fromY, line[i], line[i + 1], x, y));
+			fromX = line[i];
+			fromY = line[i + 1];
+		}
+		return best;
+	}
+
+	private static double square(double value) {
+		return value * value;
+	}
+
+	/** Whether all of the tile is inside. */
+	public boolean contains(TileKey key) {
+		double size = 1.0 / TileKey.tilesPerSide(key.z());
+		return this.path.contains(key.x() * size, key.y() * size, size, size);
+	}
+
+	/** Erases the pixels of a tile's image that are outside. */
+	public void cut(TileKey key, int width, int height, Eraser eraser) {
+		if (this.contains(key)) {
+			return;
+		}
+		double size = 1.0 / TileKey.tilesPerSide(key.z());
+		for (int row = 0; row < height; row++) {
+			// Going along the row, each crossing of a line goes in or out.
+			double[] crossings = this.crossings((key.y() + (row + 0.5) / height) * size);
+			int passed = 0;
+			for (int col = 0; col < width; col++) {
+				double x = (key.x() + (col + 0.5) / width) * size;
+				while (passed < crossings.length && crossings[passed] <= x) {
+					passed++;
+				}
+				if (passed % 2 == 0) {
+					eraser.erase(col, row);
+				}
+			}
+		}
+	}
+
+	/** Where the lines cross a parallel, from west to east. */
+	private double[] crossings(double y) {
+		double[] crossings = new double[16];
+		int count = 0;
+		for (double[] line : this.lines) {
+			double lastX = line[line.length - 2];
+			double lastY = line[line.length - 1];
+			for (int i = 0; i < line.length; i += 2) {
+				if (line[i + 1] <= y != lastY <= y) {
+					if (count == crossings.length) {
+						crossings = Arrays.copyOf(crossings, 2 * count);
+					}
+					crossings[count++] = lastX + (y - lastY) / (line[i + 1] - lastY) * (line[i] - lastX);
+				}
+				lastX = line[i];
+				lastY = line[i + 1];
+			}
+		}
+		Arrays.sort(crossings, 0, count);
+		return Arrays.copyOf(crossings, count);
+	}
+}

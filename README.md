@@ -56,6 +56,8 @@ Server owners can download `pantograph-plugin-<version>.jar` from the [releases 
 
 ## Features
 - Show street maps and satellite images in Minecraft, as a minimap or full screen
+- Stack several map layers, like different orthophotos and maps, in any order
+- Find the maps and orthophotos for where you are, or search them by country
 - See where other players are in the real world, and how high up
 - Teleport to any point on the map
 - Set, move and clear your WorldEdit selection on the map

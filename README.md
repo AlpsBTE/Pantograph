@@ -70,4 +70,5 @@ Server owners can download `pantograph-plugin-<version>.jar` from the [releases 
 - Sync your position and camera with Google Street View
 
 ## About the Name
-A pantograph is a mechanical tool for copying drawings, just like you are copying the real world into Minecraft.
+The name comes from the mechanical tool to copy drawings.
+The idea is that you are "drawing" onto the map/orthophotos, and have it be reflected onto the Minecraft world.

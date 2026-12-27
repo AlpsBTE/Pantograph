@@ -1,6 +1,8 @@
 package com.alpsbte.pantograph.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -38,6 +40,19 @@ class PantographConfigTest {
 		assertEquals(List.of("a", "b"), PantographConfig.load(file).favoriteLayers, "from the file as it was written back");
 		Files.writeString(file, "{}");
 		assertEquals(List.of(), PantographConfig.load(file).favoriteLayers);
+	}
+
+	/** Off unless turned on, also in files from before the option. */
+	@Test
+	void chatHistory() throws IOException {
+		Path file = this.folder.resolve("pantograph.json");
+		for (String json : List.of("{}", "{\"command\": null}", "{\"command\": {}}")) {
+			Files.writeString(file, json);
+			assertFalse(PantographConfig.load(file).command.addToChatHistory, json);
+		}
+		Files.writeString(file, "{\"command\": {\"addToChatHistory\": true}}");
+		assertTrue(PantographConfig.load(file).command.addToChatHistory);
+		assertTrue(PantographConfig.load(file).command.addToChatHistory, "from the file as it was written back");
 	}
 
 	/** In 1.0.0 there was one layer, with another where it had no imagery. */

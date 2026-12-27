@@ -64,7 +64,7 @@ public final class WorldEditCommands {
 		if (connection == null || text.isEmpty() || unavailableReason(text) != null) {
 			return false;
 		}
-		connection.sendCommand(CommandText.withoutSlash(text));
+		ChatCommands.send(connection, CommandText.withoutSlash(text));
 		awaitingAnswerUntil = System.currentTimeMillis() + ANSWER_MILLIS;
 		Selections.message(Component.translatable("pantograph.commands.running", text), false);
 		return true;

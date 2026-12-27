@@ -169,6 +169,8 @@
 	"pantograph.selection.status.changed": "la sélection a changé entre-temps",
 	"pantograph.selection.status.other_world": "le sol à cet endroit est dans %s, la sélection dans un autre monde",
 
+	"pantograph.sidebar.command": "Commande",
+	"pantograph.commands.chat_history": "Dans l'historique du chat",
 
 	"pantograph.commands.panel": "Commandes WorldEdit",
 	"pantograph.commands.undo": "Annuler",

@@ -169,6 +169,8 @@
 	"pantograph.selection.status.changed": "die Auswahl hat sich inzwischen geändert",
 	"pantograph.selection.status.other_world": "der Boden dort liegt in %s, die Auswahl in einer anderen Welt",
 
+	"pantograph.sidebar.command": "Befehl",
+	"pantograph.commands.chat_history": "Im Chatverlauf speichern",
 
 	"pantograph.commands.panel": "WorldEdit-Befehle",
 	"pantograph.commands.undo": "Rückgängig",

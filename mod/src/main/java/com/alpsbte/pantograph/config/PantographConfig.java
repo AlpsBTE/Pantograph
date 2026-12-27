@@ -40,6 +40,7 @@ public final class PantographConfig {
 	public Players players = new Players();
 	public Grid grid = new Grid();
 	public Selection selection = new Selection();
+	public Command command = new Command();
 	public JourneyMap journeyMap = new JourneyMap();
 	public Browser browser = new Browser();
 	public Projection projection = new Projection();
@@ -151,6 +152,12 @@ public final class PantographConfig {
 		/** Tint the selected area, not only outline it. */
 		public boolean fill = true;
 		public boolean onMinimap = true;
+	}
+
+	/** The commands run from the map, from the map in the browser and from the browser extension. */
+	public static final class Command {
+		/** Add them to the chat's history, so arrow up in chat brings them back like typed ones. */
+		public boolean addToChatHistory = false;
 	}
 
 	public static final class Grid {
@@ -383,6 +390,8 @@ public final class PantographConfig {
 		if (this.journeyMap == null) this.journeyMap = new JourneyMap();
 		if (this.journeyMap.type == null) this.journeyMap.type = JourneyMap.MapType.DAY;
 		this.journeyMap.opacity = Math.clamp(this.journeyMap.opacity, JourneyMap.MIN_OPACITY, JourneyMap.MAX_OPACITY);
+
+		if (this.command == null) this.command = new Command();
 
 		if (this.browser == null) this.browser = new Browser();
 		if (this.browser.port < 1024 || this.browser.port > 65535) this.browser.port = Browser.DEFAULT_PORT;

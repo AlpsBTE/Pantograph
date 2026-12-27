@@ -166,7 +166,8 @@ public final class StreetViewSync {
 		if (reason != null) {
 			return reason;
 		}
-		if (MapActions.teleport(minecraft, next.pos())) {
+		// Not in the chat's history: a teleport for each panorama would push out everything else there.
+		if (MapActions.teleport(minecraft, next.pos(), false)) {
 			teleportTarget = next.pos();
 			positionBeforeTeleport = player.position();
 			teleportSentAt = System.currentTimeMillis();

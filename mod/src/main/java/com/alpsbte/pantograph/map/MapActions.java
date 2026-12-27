@@ -1,6 +1,7 @@
 package com.alpsbte.pantograph.map;
 
 import com.alpsbte.pantograph.Pantograph;
+import com.alpsbte.pantograph.commands.ChatCommands;
 import com.alpsbte.pantograph.config.PantographConfig;
 import com.alpsbte.pantograph.location.ProjectionContext;
 import com.alpsbte.pantograph.projection.GeoPos;
@@ -65,13 +66,24 @@ public final class MapActions {
 		return null;
 	}
 
-	/** Runs {@code /tpll <lat> <lon>}, as if typed in chat. @return whether it was sent */
-	public static boolean teleport(Minecraft minecraft, GeoPos target) {
+	/**
+	 * Runs {@code /tpll <lat> <lon>}, as if typed in chat.
+	 *
+	 * @param byPlayer whether the player asked for this teleport; one that follows something by itself stays out of the
+	 *                 chat's history
+	 * @return whether it was sent
+	 */
+	public static boolean teleport(Minecraft minecraft, GeoPos target, boolean byPlayer) {
 		ClientPacketListener connection = minecraft.getConnection();
 		if (connection == null) {
 			return false;
 		}
-		connection.sendCommand(String.format(Locale.ROOT, "%s %.7f %.7f", TPLL, target.lat(), target.lon()));
+		String command = String.format(Locale.ROOT, "%s %.7f %.7f", TPLL, target.lat(), target.lon());
+		if (byPlayer) {
+			ChatCommands.send(connection, command);
+		} else {
+			connection.sendCommand(command);
+		}
 		return true;
 	}
 
@@ -118,7 +130,7 @@ public final class MapActions {
 	public static void setSelectionType(Minecraft minecraft, String type) {
 		if (selectionTypeUnavailableReason(minecraft) == null) {
 			WorldEditSelection.cancelMove();
-			minecraft.getConnection().sendCommand(SEL + " " + type);
+			ChatCommands.send(minecraft.getConnection(), SEL + " " + type);
 			Selections.info(Component.translatable("pantograph.map.selection_type_set", selectionTypeName(type)));
 		}
 	}
@@ -127,7 +139,7 @@ public final class MapActions {
 	public static void clearSelection(Minecraft minecraft) {
 		if (selectionTypeUnavailableReason(minecraft) == null) {
 			WorldEditSelection.cancelMove();
-			minecraft.getConnection().sendCommand(SEL);
+			ChatCommands.send(minecraft.getConnection(), SEL);
 			Selections.info(Component.translatable("pantograph.map.selection_cleared"));
 		}
 	}

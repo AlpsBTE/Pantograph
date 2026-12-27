@@ -425,6 +425,8 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 		double scale = context.computeOnClient(client -> (double) client.getWindow().getGuiScale());
 		context.getInput().setCursorPos((guiWidth - 90) * scale, 150 * scale);
 		context.getInput().scroll(-30);
+		// Back up past the Command section at the bottom.
+		context.getInput().scroll(3);
 		context.waitTicks(5);
 		context.takeScreenshot("pantograph-grid-sidebar");
 		// Back to the top: the later steps click the layer rows by position.

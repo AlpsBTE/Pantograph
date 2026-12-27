@@ -595,7 +595,7 @@ public final class BrowserBridge {
 				if (reason != null) {
 					return result(false, reason);
 				}
-				if (!MapActions.teleport(minecraft, target)) {
+				if (!MapActions.teleport(minecraft, target, true)) {
 					return result(false, Component.translatable("pantograph.menu.teleport.not_connected"));
 				}
 				return result(true, Component.translatable("pantograph.browser.teleporting", target.format()));

@@ -5,6 +5,7 @@ import com.alpsbte.pantograph.browser.BrowserBridge;
 import com.alpsbte.pantograph.commands.Blocks;
 import com.alpsbte.pantograph.commands.CommandLibrary;
 import com.alpsbte.pantograph.commands.CommandPanel;
+import com.alpsbte.pantograph.commands.CommandSection;
 import com.alpsbte.pantograph.commands.CommandText;
 import com.alpsbte.pantograph.commands.WorldEditCommands;
 import com.alpsbte.pantograph.location.PlayerLocator;
@@ -249,6 +250,7 @@ public final class MapScreen extends Screen {
 		sections.add(PlayersSection.create());
 		sections.add(GridSection.create());
 		sections.add(SelectionSection.create());
+		sections.add(CommandSection.create());
 		return sections;
 	}
 
@@ -872,7 +874,7 @@ public final class MapScreen extends Screen {
 
 	/** Runs {@code /tpll <lat> <lon>}, as if typed in chat, and follows the player again to see them arrive. */
 	private void teleport(GeoPos target) {
-		if (MapActions.teleport(this.minecraft, target)) {
+		if (MapActions.teleport(this.minecraft, target, true)) {
 			this.follow = true;
 		}
 	}

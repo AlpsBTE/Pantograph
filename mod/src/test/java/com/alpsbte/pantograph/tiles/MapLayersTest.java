@@ -116,6 +116,23 @@ class MapLayersTest {
 		assertFalse(austria.covers(bern));
 	}
 
+	/** A WMS is asked for the area of a tile; further out than it shows anything, not at all. */
+	@Test
+	void cadastres() {
+		MapLayer austria = DEFAULTS.get(MapLayers.BEV_CADASTRE);
+		TileKey vienna = new TileKey(16, 35748, 22724);
+		String url = austria.source().uri(vienna).toString();
+		assertTrue(url.contains("&BBOX=1822258.754,6141256.601,1822870.251,6141868.097&"), url);
+		assertTrue(austria.covers(vienna));
+		assertTrue(austria.covers(vienna.ancestor(2)));
+		assertFalse(austria.covers(vienna.ancestor(3)), "empty at zoom 13");
+
+		MapLayer swiss = DEFAULTS.get(MapLayers.SWISS_CADASTRE);
+		assertTrue(swiss.covers(tileAt(15, 47.141, 9.522)), "Vaduz");
+		assertFalse(swiss.covers(tileAt(14, 47.141, 9.522)), "Vaduz at zoom 14");
+		assertFalse(swiss.covers(tileAt(16, 47.503, 9.747)), "Bregenz");
+	}
+
 	@Test
 	void blankAndTransparentTiles() {
 		int white = 0xFFFFFFFF;

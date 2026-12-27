@@ -82,6 +82,8 @@ class TileDiskCacheTest {
 		assertTrue(id.matches("tile\\.openstreetmap\\.org-[0-9a-f]{8}"), id);
 		assertEquals(id, TileSource.idFor("https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
 		assertNotEquals(id, TileSource.idFor("https://tile.openstreetmap.org/{z}/{x}/{y}@2x.png"));
+		String wms = TileSource.idFor("https://data.bev.gv.at/geoserver/wms?BBOX={bbox}");
+		assertTrue(wms.matches("data\\.bev\\.gv\\.at-[0-9a-f]{8}"), wms);
 	}
 
 	@Test

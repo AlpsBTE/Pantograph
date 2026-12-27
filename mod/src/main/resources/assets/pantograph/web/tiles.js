@@ -25,6 +25,9 @@ class Tiles {
 	}
 
 	covers(key) {
+		if (key.z < this.layer.minZoom) {
+			return false;
+		}
 		if (!this.layer.bounds) {
 			return true;
 		}

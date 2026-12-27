@@ -65,11 +65,17 @@ screen always shows the credit of every source on screen.
 - **swisstopo national maps (Landeskarten) and SWISSIMAGE**: © Data: swisstopo, free geodata of the Swiss
   Confederation (no registration; desktop applications count as fair use), subject to the
   [terms of use](https://www.geo.admin.ch/en/general-terms-of-use-fsdi).
+- **BEV Kataster (land use)**: © BEV, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Amtliche Vermessung (geodienste.ch)**: © Amtliche Vermessung Schweiz / FL, subject to the
+  [terms of geodienste.ch](https://geodienste.ch/terms-of-use) (desktop applications count as fair use) and to those of
+  each canton and Liechtenstein.
+- **Stadtplan Grundkarte of Vienna**: Datenquelle: Stadt Wien – data.wien.gv.at, subject to the city's
+  [open data terms](https://digitales.wien.gv.at/ogd-nutzungsbedingungen/) (CC BY 4.0).
 
 ## Outline of Switzerland and Liechtenstein
 
 The mod jar contains a simplified outline of both countries, made from swissBOUNDARIES3D (© swisstopo, same terms as
-above). SWISSIMAGE is cut to it.
+above). SWISSIMAGE and the Amtliche Vermessung are cut to it.
 
 ## Country borders
 

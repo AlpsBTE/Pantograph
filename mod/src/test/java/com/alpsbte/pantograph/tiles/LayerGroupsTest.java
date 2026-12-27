@@ -48,23 +48,24 @@ class LayerGroupsTest {
 	@Test
 	void whatIsHereComesFirst() {
 		assertEquals("""
-				Austria (Here): basemap-at-map, basemap-at-orthofoto
+				Austria (Here): wien-grundkarte, basemap-at-map, bev-kataster, basemap-at-orthofoto
 				Custom: mine
 				Worldwide: osm, sentinel-2-cloudless
 				Germany: 3
-				Switzerland: 2
-				Liechtenstein: 2""", show(LayerGroups.around(VIENNA, LAYERS, List.of())));
+				Switzerland: 3
+				Liechtenstein: 3""", show(LayerGroups.around(VIENNA, LAYERS, List.of())));
 	}
 
 	/** Those over the border too; one that covers both neighbours is listed for each. */
 	@Test
 	void nearABorder() {
 		assertEquals("""
-				Austria (Here): basemap-at-map, basemap-at-orthofoto
-				Liechtenstein (3 km): swisstopo-map, swisstopo-swissimage
-				Switzerland (6 km): swisstopo-map, swisstopo-swissimage
+				Austria (Here): basemap-at-map, bev-kataster, basemap-at-orthofoto
+				Liechtenstein (3 km): swisstopo-map, geodienste-amtliche-vermessung, swisstopo-swissimage
+				Switzerland (6 km): swisstopo-map, geodienste-amtliche-vermessung, swisstopo-swissimage
 				Custom: mine
 				Worldwide: osm, sentinel-2-cloudless
+				Elsewhere in Austria: 1
 				Germany: 3""", show(LayerGroups.around(FELDKIRCH, LAYERS, List.of())));
 	}
 
@@ -76,9 +77,9 @@ class LayerGroupsTest {
 				Custom: mine
 				Worldwide: osm, sentinel-2-cloudless
 				Elsewhere in Germany: 1
-				Austria: 2
-				Switzerland: 2
-				Liechtenstein: 2""", show(LayerGroups.around(MUNICH, LAYERS, List.of())));
+				Austria: 4
+				Switzerland: 3
+				Liechtenstein: 3""", show(LayerGroups.around(MUNICH, LAYERS, List.of())));
 	}
 
 	@Test
@@ -90,7 +91,7 @@ class LayerGroupsTest {
 	@Test
 	void favoritesAreAtTheTopToo() {
 		String shown = show(LayerGroups.around(VIENNA, LAYERS, List.of("berlin", MapLayers.BASEMAP_AT)));
-		assertEquals("Favorites: basemap-at-orthofoto, berlin\nAustria (Here): basemap-at-map, basemap-at-orthofoto",
+		assertEquals("Favorites: basemap-at-orthofoto, berlin\nAustria (Here): wien-grundkarte, basemap-at-map, bev-kataster, basemap-at-orthofoto",
 				shown.lines().limit(2).collect(Collectors.joining("\n")));
 	}
 
@@ -100,7 +101,7 @@ class LayerGroupsTest {
 		assertEquals("Germany: bavaria", find(VIENNA, " BAVARIA ", null));
 		assertEquals("Switzerland: swisstopo-map, swisstopo-swissimage\nLiechtenstein: swisstopo-map, swisstopo-swissimage",
 				find(VIENNA, "swisstopo", null), "for both countries");
-		assertEquals("Liechtenstein: swisstopo-map, swisstopo-swissimage", find(VIENNA, "liecht", null), "not as Switzerland's");
+		assertEquals("Liechtenstein: swisstopo-map, geodienste-amtliche-vermessung, swisstopo-swissimage", find(VIENNA, "liecht", null), "not as Switzerland's");
 		assertEquals("Worldwide: sentinel-2-cloudless", find(VIENNA, "satellite", null));
 		assertEquals("", find(VIENNA, "ortho japan", null));
 	}
@@ -108,8 +109,8 @@ class LayerGroupsTest {
 	/** What they are called there, whatever the game's language. */
 	@Test
 	void searchByLocalName() {
-		assertEquals("Austria: basemap-at-map", find(VIENNA, "osterreich", LayerCategory.MAP));
-		assertEquals("Switzerland: swisstopo-map", find(VIENNA, "suisse", LayerCategory.MAP));
+		assertEquals("Austria: wien-grundkarte, basemap-at-map, bev-kataster", find(VIENNA, "osterreich", LayerCategory.MAP));
+		assertEquals("Switzerland: swisstopo-map, geodienste-amtliche-vermessung", find(VIENNA, "suisse", LayerCategory.MAP));
 	}
 
 	/** The Canary Islands are close, but not what a layer of mainland Spain shows. */
@@ -122,9 +123,10 @@ class LayerGroupsTest {
 
 	@Test
 	void category() {
-		assertEquals("Austria: basemap-at-map\nWorldwide: osm\nGermany: de\nSwitzerland: swisstopo-map\nLiechtenstein: swisstopo-map",
+		assertEquals("Austria: wien-grundkarte, basemap-at-map, bev-kataster\nWorldwide: osm\nGermany: de\n"
+						+ "Switzerland: swisstopo-map, geodienste-amtliche-vermessung\nLiechtenstein: swisstopo-map, geodienste-amtliche-vermessung",
 				find(VIENNA, "", LayerCategory.MAP));
-		assertEquals("Austria: basemap-at-map", find(VIENNA, "austria", LayerCategory.MAP));
+		assertEquals("Austria: wien-grundkarte, basemap-at-map, bev-kataster", find(VIENNA, "austria", LayerCategory.MAP));
 	}
 
 	@Test

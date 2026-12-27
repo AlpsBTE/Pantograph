@@ -25,7 +25,8 @@ public record MapLayer(String id, String name, String description, LayerCategory
 
 	/** Whether the tile has any imagery in this layer. */
 	public boolean covers(TileKey key) {
-		return (this.bounds == null || this.bounds.intersects(GeoBounds.ofTile(key)))
+		return key.z() >= this.source.minZoom()
+				&& (this.bounds == null || this.bounds.intersects(GeoBounds.ofTile(key)))
 				&& (this.source.outline() == null || this.source.outline().touches(key));
 	}
 
@@ -65,6 +66,6 @@ public record MapLayer(String id, String name, String description, LayerCategory
 			case ORTHOPHOTO -> 17;
 			case SATELLITE -> 13;
 		};
-		return Math.min(zoom, this.source.maxZoom());
+		return Math.clamp(zoom, this.source.minZoom(), this.source.maxZoom());
 	}
 }

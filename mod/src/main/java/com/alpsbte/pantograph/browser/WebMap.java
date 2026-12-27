@@ -260,6 +260,7 @@ final class WebMap {
 			entry.add("countries", BrowserBridge.GSON.toJsonTree(layer.place().countries()));
 			entry.addProperty("pictureZoom", layer.pictureZoom());
 			entry.addProperty("category", layer.category().name());
+			entry.addProperty("minZoom", layer.source().minZoom());
 			entry.addProperty("maxZoom", layer.source().maxZoom());
 			entry.addProperty("attribution", layer.source().attribution());
 			entry.addProperty("whiteIsNoData", layer.source().whiteIsNoData());

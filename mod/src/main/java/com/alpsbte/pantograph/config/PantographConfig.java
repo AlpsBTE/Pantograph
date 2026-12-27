@@ -78,7 +78,7 @@ public final class PantographConfig {
 		public String area;
 		/** Short credit for the minimap; the full attribution if not set. */
 		public String shortAttribution;
-		/** Tile URL with {z}, {x} and {y}. Raster XYZ tiles, 256 px, Web Mercator. */
+		/** Tile URL with {z}, {x} and {y}, or a WMS's GetMap URL with {bbox}. Raster tiles, 256 px, Web Mercator. */
 		public String url;
 		public int maxZoom = 19;
 		/** Shown on the map at all times. Set it to what the tile server requires. */

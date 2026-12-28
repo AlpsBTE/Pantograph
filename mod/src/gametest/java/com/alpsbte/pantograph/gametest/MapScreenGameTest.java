@@ -10,14 +10,18 @@ import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.map.MapScreen;
 import com.alpsbte.pantograph.projection.GeoPos;
 import com.alpsbte.pantograph.tiles.LayerCategory;
+import com.alpsbte.pantograph.tiles.LayerGroups;
+import com.alpsbte.pantograph.tiles.LayerNames;
 import com.alpsbte.pantograph.tiles.MapLayers;
 import com.alpsbte.pantograph.tiles.TileKey;
+import com.alpsbte.pantograph.tiles.TileSource;
 import com.alpsbte.pantograph.tiles.TileTextures;
 import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import net.buildtheearth.terracore.geo.projection.OutOfProjectionBoundsException;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -269,9 +273,10 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 		int starX = panel[0] + panel[2] - 24;
 		int listTop = panel[1] + 5 + 16 + 4 + 14 + 5;
 		clickCategory(context, scale, panel, 2);
-		// All of Austria's are listed, as this is Vienna; Switzerland's are folded below them.
-		int swissTop = listTop + 15 + 24 * (int) MapLayers.BUILT_IN.stream()
-				.filter(layer -> layer.category() == LayerCategory.ORTHOPHOTO && layer.place().countries().contains("AT")).count();
+		// All of Austria's are listed, as this is Vienna; those of the countries further away are folded below them.
+		int swissTop = listTop + LayerGroups.find(LayerGroups.around(VIENNA, MapLayers.BUILT_IN, List.of()), "", LayerCategory.ORTHOPHOTO, LayerNames.GAME)
+				.stream().takeWhile(group -> !"CH".equals(group.country()))
+				.mapToInt(group -> 15 + (group.kind().folded() ? 0 : 24 * group.layers().size())).sum();
 		click(context, scale, listX, swissTop + 7);
 		context.takeScreenshot("pantograph-add-layer-category");
 		click(context, scale, listX, swissTop + 15 + 12);
@@ -365,6 +370,39 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 		context.waitTicks(40);
 		context.takeScreenshot("pantograph-layer-map-switzerland-outside");
 
+		// One layer made of the states' orthophotos: Mainz and Wiesbaden, on the two sides of the Rhine.
+		TestLayers.show(context, MapLayers.GERMANY_PHOTO, MapLayers.OSM);
+		singleplayer.getServer().runCommand(tpCommand(new GeoPos(50.0105, 8.2755)));
+		TestLayers.waitForTiles(context);
+		context.waitTicks(40);
+		context.takeScreenshot("pantograph-layer-germany-photo");
+		context.runOnClient(client -> {
+			Set<String> loaded = TestLayers.loadedCredits(MapLayers.GERMANY_PHOTO);
+			if (loaded.size() != 2 || !loaded.toString().contains("Hessische") || !loaded.toString().contains("LVermGeoRP")) {
+				throw new AssertionError("Expected the tiles of the two states on screen: " + loaded);
+			}
+		});
+		TestLayers.show(context, MapLayers.BASEMAP_DE_MAP, MapLayers.OSM);
+		TestLayers.waitForTiles(context);
+		context.waitTicks(40);
+		context.takeScreenshot("pantograph-layer-germany-map");
+		// Zoomed out to the whole country, all states are there.
+		TestLayers.show(context, MapLayers.GERMANY_PHOTO, MapLayers.OSM);
+		context.getInput().scroll(-16);
+		singleplayer.getServer().runCommand(tpCommand(new GeoPos(51.1, 10.4)));
+		TestLayers.waitForTiles(context);
+		context.waitTicks(40);
+		context.takeScreenshot("pantograph-layer-germany-photo-far");
+		context.runOnClient(client -> {
+			Set<String> loaded = TestLayers.loadedCredits(MapLayers.GERMANY_PHOTO);
+			List<String> missing = Pantograph.layers().get(MapLayers.GERMANY_PHOTO).sources().stream()
+					.filter(source -> source.minZoom() <= 6).map(TileSource::attribution).filter(credit -> !loaded.contains(credit)).toList();
+			if (!missing.isEmpty()) {
+				throw new AssertionError("Nothing of " + missing);
+			}
+		});
+		context.getInput().scroll(16);
+
 		// No layers at all.
 		TestLayers.show(context);
 		context.waitTicks(5);
@@ -449,7 +487,7 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 		context.takeScreenshot("pantograph-layer-austria-max-zoom");
 		context.runOnClient(client -> {
 			TileTextures tiles = TestLayers.tiles(MapLayers.BASEMAP_AT);
-			TileKey deepest = TileKey.at(countryside, Pantograph.layers().get(MapLayers.BASEMAP_AT).source().maxZoom());
+			TileKey deepest = TileKey.at(countryside, tiles.source().maxZoom());
 			boolean standIn = tiles.peek(deepest.ancestor(1)) != null;
 			if (!tiles.isNotFound(deepest) || !standIn) {
 				throw new AssertionError("Expected the deepest zoom to be missing and the one above to stand in at " + deepest

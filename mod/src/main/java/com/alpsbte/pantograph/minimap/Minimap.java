@@ -12,7 +12,6 @@ import com.alpsbte.pantograph.map.PlayerMarker;
 import com.alpsbte.pantograph.players.OtherPlayers;
 import com.alpsbte.pantograph.selection.SelectionOverlay;
 import com.alpsbte.pantograph.map.TileRenderer;
-import com.alpsbte.pantograph.tiles.MapLayer;
 import com.alpsbte.pantograph.tiles.TileSource;
 import java.util.List;
 import java.util.Locale;
@@ -152,7 +151,7 @@ public final class Minimap implements HudElement {
 			pose.rotate((float) Math.toRadians(-heading));
 			pose.translate(-centerX, -centerY);
 		}
-		List<MapLayer> shown = TileRenderer.draw(graphics, ratio, this.view,
+		List<TileSource> shown = TileRenderer.draw(graphics, ratio, this.view,
 				(float) (centerX - side / 2), (float) (centerY - side / 2), Pantograph.layerStack().visible());
 		pose.popMatrix();
 		return TileRenderer.credits(shown, TileSource::shortAttribution);

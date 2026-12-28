@@ -77,7 +77,7 @@ public final class TileDownloader implements AutoCloseable {
 	}
 
 	/** Shared, as each has a thread of its own, and every layer in a list has a downloader for its picture. */
-	private static final HttpClient HTTP = HttpClient.newBuilder()
+	static final HttpClient HTTP = HttpClient.newBuilder()
 			.connectTimeout(Duration.ofSeconds(10))
 			.followRedirects(HttpClient.Redirect.NORMAL)
 			.build();

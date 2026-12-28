@@ -2,7 +2,6 @@ package com.alpsbte.pantograph.tiles;
 
 import com.alpsbte.pantograph.Pantograph;
 import java.io.IOException;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
@@ -17,7 +16,7 @@ import java.util.function.BooleanSupplier;
  * server. Blocks the calling thread. Keeps to the same rules as {@link TileDownloader}: an identifying User-Agent, few
  * parallel connections, no revalidation before a tile expires, and backing off on errors.
  */
-public final class TileFetcher implements AutoCloseable {
+public final class TileFetcher {
 
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
 	private static final long MAX_BACKOFF_MILLIS = 60_000;
@@ -31,7 +30,6 @@ public final class TileFetcher implements AutoCloseable {
 	private final TileDiskCache cache;
 	private final String userAgent;
 	private final Semaphore connections;
-	private final HttpClient http;
 	private int consecutiveFailures = 0;
 	private long pausedUntilMillis = 0;
 
@@ -40,10 +38,6 @@ public final class TileFetcher implements AutoCloseable {
 		this.cache = cache;
 		this.userAgent = userAgent;
 		this.connections = new Semaphore(connections, true);
-		this.http = HttpClient.newBuilder()
-				.connectTimeout(Duration.ofSeconds(10))
-				.followRedirects(HttpClient.Redirect.NORMAL)
-				.build();
 	}
 
 	/**
@@ -98,7 +92,7 @@ public final class TileFetcher implements AutoCloseable {
 		cached.map(TileDiskCache.Entry::lastModified).ifPresent(lm -> request.header("If-Modified-Since", lm));
 		HttpResponse<byte[]> response;
 		try {
-			response = this.http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+			response = TileDownloader.HTTP.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
 		} catch (IOException e) {
 			Pantograph.LOGGER.debug("Tile {} failed: {}", key, e.toString());
 			this.backOff();
@@ -159,10 +153,5 @@ public final class TileFetcher implements AutoCloseable {
 	private synchronized void backOff() {
 		this.consecutiveFailures++;
 		this.pausedUntilMillis = System.currentTimeMillis() + Math.min(MAX_BACKOFF_MILLIS, 500L << Math.min(this.consecutiveFailures, 10));
-	}
-
-	@Override
-	public void close() {
-		this.http.shutdownNow();
 	}
 }

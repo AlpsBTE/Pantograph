@@ -12,6 +12,7 @@ import com.alpsbte.pantograph.protocol.Message;
 import com.alpsbte.pantograph.server.Selections;
 import com.alpsbte.pantograph.server.ServerChannel;
 import com.alpsbte.pantograph.tiles.MapLayers;
+import com.alpsbte.pantograph.tiles.TileSource;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -118,15 +119,22 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		expect(info.get("stack").toString().equals("[{\"id\":\"swisstopo-swissimage\",\"visible\":true},{\"id\":\"osm\",\"visible\":true}]"),
 				"the layers on the game's map: " + info.get("stack"), null);
 		expect(info.getAsJsonObject("places").get("AT").getAsString().contains("osterreich"), "what a country is found by: " + info.get("places"), null);
-		expect(this.get(context, "/v1/map/tiles/osm/1/2/0?page=a&number=1&wanted=x").statusCode() == 400, "a broken list of tiles", null);
+		expect(this.get(context, "/v1/map/tiles/osm/0/1/2/0?page=a&number=1&wanted=x").statusCode() == 400, "a broken list of tiles", null);
 		// Unknown layers, and tiles that don't exist.
-		expect(this.get(context, "/v1/map/tiles/nope/1/0/0").statusCode() == 404, "unknown layer", null);
-		expect(this.get(context, "/v1/map/tiles/osm/1/2/0").statusCode() == 404, "tile outside the map", null);
-		expect(this.get(context, "/v1/map/tiles/osm/40/0/0").statusCode() == 404, "tile too deep", null);
+		expect(this.get(context, "/v1/map/tiles/nope/0/1/0/0").statusCode() == 404, "unknown layer", null);
+		expect(this.get(context, "/v1/map/tiles/osm/1/1/0/0").statusCode() == 404, "unknown source", null);
+		expect(this.get(context, "/v1/map/tiles/osm/0/1/2/0").statusCode() == 404, "tile outside the map", null);
+		expect(this.get(context, "/v1/map/tiles/osm/0/40/0/0").statusCode() == 404, "tile too deep", null);
 		// Switzerland's orthophoto ends at the border: nothing in Bregenz, and a tile with both sides is see-through on one.
-		expect(this.get(context, "/v1/map/tiles/swisstopo-swissimage/14/8635/5728").statusCode() == 422, "tile outside the outline", null);
-		HttpResponse<String> border = this.get(context, "/v1/map/tiles/swisstopo-swissimage/9/269/179");
+		expect(this.get(context, "/v1/map/tiles/swisstopo-swissimage/0/14/8635/5728").statusCode() == 422, "tile outside the outline", null);
+		HttpResponse<String> border = this.get(context, "/v1/map/tiles/swisstopo-swissimage/0/9/269/179");
 		expect(border.statusCode() == 200 && border.headers().firstValue("Content-Type").orElse("").equals("image/png"), "tile at the border", null);
+		// Germany's is made of the states': Frankfurt is in Hesse, not in Bavaria.
+		JsonObject frankfurt = json(this.get(context, "/v1/map/layers/near?lat=50.1109&lon=8.6821&south=50.11&west=8.68&north=50.12&east=8.69"));
+		int covering = frankfurt.getAsJsonObject("covering").get(MapLayers.GERMANY_PHOTO).getAsInt();
+		List<String> states = Pantograph.layers().get(MapLayers.GERMANY_PHOTO).sources().stream().map(TileSource::shortAttribution).toList();
+		expect(states.get(covering).equals("HVBG") && this.get(context, "/v1/map/tiles/" + MapLayers.GERMANY_PHOTO + "/"
+				+ states.indexOf("Bayer. Vermessungsverwaltung") + "/16/34348/22194").statusCode() == 422, "the state that has the tile: " + covering, null);
 	}
 
 	/** The game tests' own assets add symbols to the font, like a server's resource pack: the letters must stay. */
@@ -274,11 +282,11 @@ public final class WebMapGameTest implements FabricClientGameTest {
 				&& third.get("title").getAsString().equals("Switzerland")
 				&& swiss.size() > shared.size() && swiss.subList(0, shared.size()).equals(shared),
 				"the places near: " + near, null);
-		expect(near.getAsJsonArray("covering").toString().contains("basemap-at-orthofoto") && !near.getAsJsonArray("showing").toString().contains("swisstopo"),
+		expect(near.getAsJsonObject("covering").has(MapLayers.BASEMAP_AT) && !near.getAsJsonArray("showing").toString().contains("swisstopo"),
 				"what has imagery there: " + near, null);
 		// Half a kilometre from Switzerland, whose orthophoto is cut at the border.
 		near = json(this.get(context, "/v1/map/layers/near?lat=47.27&lon=9.54&south=47.26&west=9.53&north=47.28&east=9.55"));
-		expect(!near.getAsJsonArray("covering").toString().contains("swisstopo-swissimage")
+		expect(!near.getAsJsonObject("covering").has(MapLayers.SWISSTOPO)
 				&& near.getAsJsonArray("showing").toString().contains("swisstopo-swissimage"), "imagery across the border: " + near, null);
 		expect(this.get(context, "/v1/map/layers/near?lat=x").statusCode() == 400, "a broken place", null);
 

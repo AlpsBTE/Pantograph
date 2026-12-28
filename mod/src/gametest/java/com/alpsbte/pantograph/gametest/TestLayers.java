@@ -3,8 +3,11 @@ package com.alpsbte.pantograph.gametest;
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.tiles.LayerStack;
 import com.alpsbte.pantograph.tiles.MapLayer;
+import com.alpsbte.pantograph.tiles.TileSource;
 import com.alpsbte.pantograph.tiles.TileTextures;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
 /** The layers on the map in the game tests. */
@@ -45,9 +48,16 @@ final class TestLayers {
 		}
 	}
 
-	/** The tiles of a layer that is on screen. */
+	/** The credits of a layer's sources that have tiles loaded. */
+	static Set<String> loadedCredits(String id) {
+		List<TileSource> sources = Pantograph.layers().get(id).sources();
+		return Pantograph.loadedTiles().stream().filter(tiles -> tiles.loadedCount() > 0).map(TileTextures::source)
+				.filter(sources::contains).map(TileSource::attribution).collect(Collectors.toSet());
+	}
+
+	/** The tiles of a layer with one source that is on screen. */
 	static TileTextures tiles(String id) {
 		MapLayer layer = Pantograph.layers().get(id);
-		return Pantograph.tiles(layer);
+		return Pantograph.tiles(layer.sources().getFirst());
 	}
 }

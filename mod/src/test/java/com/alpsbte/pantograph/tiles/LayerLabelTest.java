@@ -13,7 +13,7 @@ class LayerLabelTest {
 	private static final MapLayer PLAN_IGN = layer("Plan IGN", "", LayerCategory.MAP, LayerPlace.of("FR"));
 
 	private static MapLayer layer(String name, String description, LayerCategory category, LayerPlace place) {
-		return new MapLayer("test", name, description, category, place, TileSource.of("https://example.org/{z}/{x}/{y}", 19, ""), null);
+		return new MapLayer("test", name, description, category, place, TileSource.of("https://example.org/{z}/{x}/{y}", 19, ""));
 	}
 
 	@Test

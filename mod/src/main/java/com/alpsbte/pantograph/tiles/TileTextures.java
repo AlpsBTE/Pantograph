@@ -19,6 +19,7 @@ public final class TileTextures implements AutoCloseable {
 	private static final int UPLOADS_PER_FRAME = 12;
 	/** Wait before asking again for a tile that failed with a retryable error. */
 	private static final long RETRY_NANOS = 15_000_000_000L;
+	private static final long IDLE_NANOS = 60_000_000_000L;
 
 	private enum State {
 		LOADING,
@@ -42,6 +43,7 @@ public final class TileTextures implements AutoCloseable {
 	private final Map<TileKey, Slot> slots = new LinkedHashMap<>(256, 0.75f, true);
 	private final ConcurrentLinkedQueue<TileDownloader.Delivery> inbox = new ConcurrentLinkedQueue<>();
 	private long frame = 0;
+	private long frameAt = System.nanoTime();
 	private int loaded = 0;
 
 	public TileTextures(TileSource source, TileDiskCache cache, int connections, String userAgent, int maxLoaded) {
@@ -56,6 +58,7 @@ public final class TileTextures implements AutoCloseable {
 	/** Call once per frame before drawing: uploads arrived tiles and frees old ones. */
 	public void beginFrame() {
 		this.frame++;
+		this.frameAt = System.nanoTime();
 		int uploads = 0;
 		TileDownloader.Delivery delivery;
 		while (uploads < UPLOADS_PER_FRAME && (delivery = this.inbox.poll()) != null) {
@@ -64,6 +67,10 @@ public final class TileTextures implements AutoCloseable {
 			}
 		}
 		this.evict();
+	}
+
+	public boolean isIdle() {
+		return System.nanoTime() - this.frameAt > IDLE_NANOS;
 	}
 
 	/**

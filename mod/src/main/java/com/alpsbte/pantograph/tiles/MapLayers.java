@@ -2,6 +2,7 @@ package com.alpsbte.pantograph.tiles;
 
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.config.PantographConfig;
+import java.time.Year;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,10 +19,12 @@ public final class MapLayers {
 
 	public static final String OSM = "osm";
 	public static final String BASEMAP_AT_MAP = "basemap-at-map";
+	public static final String BASEMAP_DE_MAP = "basemap-de-map";
 	public static final String SWISSTOPO_MAP = "swisstopo-map";
 	public static final String SENTINEL_2 = "sentinel-2-cloudless";
 	public static final String BASEMAP_AT = "basemap-at-orthofoto";
 	public static final String SWISSTOPO = "swisstopo-swissimage";
+	public static final String GERMANY_PHOTO = "deutschland-orthofoto";
 	public static final String BEV_CADASTRE = "bev-kataster";
 	public static final String SWISS_CADASTRE = "geodienste-amtliche-vermessung";
 	public static final String VIENNA_MAP = "wien-grundkarte";
@@ -40,60 +43,109 @@ public final class MapLayers {
 	private static final String WMS_TILE = WMS + "&FORMAT=image/png&TRANSPARENT=TRUE";
 	private static final String WMS_PHOTO = WMS + "&FORMAT=image/jpeg";
 
+	/** Some of the terms ask for the year the data is from the server. */
+	private static final int YEAR = Year.now().getValue();
+
 	/** From basemap.at's WMTS capabilities. */
 	private static final GeoBounds AUSTRIA = new GeoBounds(46.358770, 8.782379, 49.037872, 17.5);
 	/** With Liechtenstein. */
 	private static final Outline SWISS_OUTLINE = Outline.load("switzerland-liechtenstein");
 	private static final Outline ZURICH_OUTLINE = Outline.load("zurich");
+	private static final GeoBounds GERMANY = new GeoBounds(47.27, 5.86, 55.06, 15.05);
+
+	private static final TileSource BAVARIA = germanState("bavaria",
+			"https://geoservices.bayern.de/od/wms/dop/v1/dop20?LAYERS=by_dop20c" + WMS_PHOTO, 19,
+			"Bayerische Vermessungsverwaltung – www.geodaten.bayern.de").withShortAttribution("Bayer. Vermessungsverwaltung").withMinZoom(7);
+
+	private static final List<TileSource> GERMAN_STATES = List.of(
+			germanState("baden-wuerttemberg", "https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_ATKIS_DOP_20_C?LAYERS=IMAGES_DOP_20_RGB" + WMS_PHOTO, 19,
+					"LGL, www.lgl-bw.de"),
+			BAVARIA,
+			germanState("berlin-brandenburg", "https://isk.geobasis-bb.de/mapproxy/dop20c/service/wms?LAYERS=bebb_dop20c" + WMS_PHOTO, 19,
+					"© GeoBasis-DE/LGB"),
+			germanState("bremen", "https://geodienste.bremen.de/wms_dop_lb?LAYERS=dop10_2025_HB,dop10_2025_BHV" + WMS_PHOTO, 20,
+					"Landesamt GeoInformation Bremen").withShortAttribution("GeoInformation Bremen"),
+			// The latest from before the trees have leaves.
+			germanState("hamburg", "https://geodienste.hamburg.de/wms_dop_zeitreihe_unbelaubt?LAYERS=dop_zeitreihe_unbelaubt" + WMS_PHOTO, 19,
+					"Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV)").withShortAttribution("LGV Hamburg"),
+			germanState("hesse", "https://www.gds-srv.hessen.de/cgi-bin/lika-services/ogc-free-images.ows?LAYERS=he_dop_rgb" + WMS_PHOTO, 19,
+					"Hessische Verwaltung für Bodenmanagement und Geoinformation").withShortAttribution("HVBG"),
+			germanState("lower-saxony", "https://opendata.lgln.niedersachsen.de/doorman/noauth/dop_wms?LAYERS=ni_dop20" + WMS_PHOTO, 19,
+					"© GeoBasis-DE/LGLN " + YEAR),
+			// Its WMS writes the credit into every tile.
+			germanState("mecklenburg-vorpommern", "https://www.geodaten-mv.de/dienste/dop_wmts/wmts/mv_dop/GoogleMapsCompatible/{z-5}/{x}/{y}.png", 19,
+					"© GeoBasis-DE/M-V " + YEAR),
+			germanState("north-rhine-westphalia", "https://www.wms.nrw.de/geobasis/wms_nw_dop?LAYERS=nw_dop_rgb" + WMS_PHOTO, 20,
+					"Geobasis NRW"),
+			germanState("rhineland-palatinate", "https://geo4.service24.rlp.de/wms/rp_dop20.fcgi?LAYERS=rp_dop20" + WMS_PHOTO, 19,
+					"© GeoBasis-DE / LVermGeoRP " + YEAR + ", dl-de/by-2-0, www.lvermgeo.rlp.de")
+					.withShortAttribution("© GeoBasis-DE / LVermGeoRP " + YEAR),
+			germanState("saarland", "https://geoportal.saarland.de/freewms/truedop?LAYERS=sl_dop20_rgb" + WMS_PHOTO, 19,
+					"© GeoBasis DE/LVGL-SL " + YEAR),
+			germanState("saxony", "https://geodienste.sachsen.de/wms_geosn_dop-rgb/guest?LAYERS=sn_dop_020" + WMS_PHOTO, 19,
+					"© GeoSN"),
+			germanState("saxony-anhalt", "https://www.geodatenportal.sachsen-anhalt.de/wss/service/ST_LVermGeo_DOP_WMS_OpenData/guest"
+							+ "?LAYERS=lsa_lvermgeo_dop20_2" + WMS_PHOTO, 19,
+					"© GeoBasis-DE/LVermGeo ST"),
+			germanState("schleswig-holstein", "https://dienste.gdi-sh.de/WMS_SH_DOP20col_OpenGBD?LAYERS=sh_dop20_rgb" + WMS_PHOTO, 19,
+					"© GeoBasis-DE/LVermGeo SH/CC BY 4.0"),
+			germanState("thuringia", "https://www.geoproxy.geoportal-th.de/geoproxy/services/DOP?LAYERS=th_dop&DPI=20" + WMS_PHOTO, 19,
+					"© GDI-Th"),
+			// For the zoom Bavaria's WMS has nothing at: a satellite image.
+			TileSource.of("https://wmtsod1.bayernwolke.de/wmts/by_dop/smerc/{z}/{x}/{y}", 6,
+							"Bayerische Vermessungsverwaltung, © Europäische Union, enthält Copernicus Sentinel-2 Daten 2018, "
+									+ "verarbeitet durch das Bundesamt für Kartographie und Geodäsie (BKG)")
+					.withShortAttribution("Bayer. Vermessungsverwaltung, © EU, Copernicus Sentinel-2 2018, BKG")
+					.withOutline(BAVARIA.outline()).withMinZoom(6).withLastZoom(6));
 
 	/** Built-in layers. Each source's terms ask for the attribution shown on the map. */
 	public static final List<MapLayer> BUILT_IN = List.of(
 			new MapLayer(OSM, "OpenStreetMap", "", LayerCategory.MAP, LayerPlace.WORLDWIDE,
 					TileSource.of("https://tile.openstreetmap.org/{z}/{x}/{y}.png", 19, "© OpenStreetMap contributors")
-							.withShortAttribution("© OpenStreetMap"),
-					null),
+							.withShortAttribution("© OpenStreetMap")),
 			// basemap.at standard map ("Geoland Basemap"), CC BY 4.0. Transparent outside Austria.
 			new MapLayer(BASEMAP_AT_MAP, "basemap.at", "", LayerCategory.MAP, LayerPlace.of("AT"),
 					TileSource.of("https://mapsneu.wien.gv.at/basemap/geolandbasemap/normal/google3857/{z}/{y}/{x}.png", 19,
-							"Datenquelle: basemap.at").withShortAttribution("basemap.at"),
-					AUSTRIA),
+							"Datenquelle: basemap.at").withShortAttribution("basemap.at").withBounds(AUSTRIA)),
+			// basemap.de, CC BY 4.0. Transparent outside Germany.
+			new MapLayer(BASEMAP_DE_MAP, "basemap.de", "", LayerCategory.MAP, LayerPlace.of("DE"),
+					TileSource.of("https://sgx.geodatenzentrum.de/wmts_basemapde/tile/1.0.0/de_basemapde_web_raster_farbe/default/GLOBAL_WEBMERCATOR"
+									+ "/{z}/{y}/{x}.png", 19,
+							"© GeoBasis-DE / BKG (" + YEAR + ") CC BY 4.0").withShortAttribution("© GeoBasis-DE / BKG").withBounds(GERMANY)),
 			// swisstopo national map ("Landeskarten", all scales), free geodata of the Swiss Confederation.
 			// Plain white tiles outside its area at high zoom: those count as missing.
 			new MapLayer(SWISSTOPO_MAP, "swisstopo", "", LayerCategory.MAP, LayerPlace.of("CH", "LI"),
 					TileSource.of("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg", 19,
-							"© Data: swisstopo").withShortAttribution("© swisstopo").withWhiteTileAsMissing(true),
-					new GeoBounds(45.398181, 5.140242, 48.230651, 11.47757)),
+							"© Data: swisstopo").withShortAttribution("© swisstopo").withWhiteTileAsMissing(true)
+							.withBounds(new GeoBounds(45.398181, 5.140242, 48.230651, 11.47757))),
 			// Land use of the Austrian cadastre, without the parcel numbers, CC BY 4.0. A WMS: empty below zoom 14.
 			new MapLayer(BEV_CADASTRE, "BEV Kataster", "", LayerCategory.MAP, LayerPlace.of("AT"),
 					TileSource.of("https://data.bev.gv.at/geoserver/BEVdataKAT/wms?LAYERS=DKM_NFL" + WMS_TILE, 20,
-							"© BEV").withMinZoom(14),
-					AUSTRIA),
+							"© BEV").withMinZoom(14).withBounds(AUSTRIA)),
 			// Land cover and single objects of the Swiss and Liechtenstein cadastral survey, without the parcels, from the
 			// cantons' WMS. Empty below zoom 15 and without gardens and yards below 17. Its fair use is about 55 tiles a
 			// minute, so it isn't asked for any outside the two countries.
 			new MapLayer(SWISS_CADASTRE, "Amtliche Vermessung", "geodienste.ch", LayerCategory.MAP, LayerPlace.of("CH", "LI"),
 					TileSource.of("https://geodienste.ch/db/avc_0/deu?LAYERS=Bodenbedeckung,Einzelobjekte" + WMS_TILE, 20,
 							"© Amtliche Vermessung Schweiz / FL (geodienste.ch)").withShortAttribution("© AV Schweiz / FL")
-							.withMinZoom(15).withOutline(SWISS_OUTLINE),
-					null),
+							.withMinZoom(15).withOutline(SWISS_OUTLINE)),
 			// Vienna's city map (Flächen-Mehrzweckkarte), CC BY 4.0. Outside the city it is only roughly coloured in, which
 			// would cover the layers below.
 			new MapLayer(VIENNA_MAP, "Stadtplan Grundkarte", "", LayerCategory.MAP, new LayerPlace(List.of("AT"), "Vienna", false),
 					TileSource.of("https://mapsneu.wien.gv.at/wmts/fmzk/pastell/google3857/{z}/{y}/{x}.jpeg", 19,
 							"Datenquelle: Stadt Wien – data.wien.gv.at").withShortAttribution("Stadt Wien")
-							.withOutline(Outline.load("vienna")),
-					null),
+							.withOutline(Outline.load("vienna"))),
 			// basemap.at Orthofoto, CC BY 4.0.
 			new MapLayer(BASEMAP_AT, "basemap.at Orthofoto", "30 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("AT"),
 					TileSource.of("https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg", 20,
-							"Datenquelle: basemap.at").withWhiteAsNoData(true).withShortAttribution("basemap.at"),
-					AUSTRIA),
+							"Datenquelle: basemap.at").withWhiteAsNoData(true).withShortAttribution("basemap.at").withBounds(AUSTRIA)),
 			// swisstopo SWISSIMAGE, free geodata of the Swiss Confederation. Around Switzerland and Liechtenstein, as far as
 			// Innsbruck, it has a satellite image (10 m per pixel) in every zoom, which would cover the neighbours' orthophotos.
 			new MapLayer(SWISSTOPO, "swisstopo SWISSIMAGE", "10 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("CH", "LI"),
 					TileSource.of("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg", 20,
-							"© swisstopo").withOutline(SWISS_OUTLINE),
-					null),
+							"© swisstopo").withOutline(SWISS_OUTLINE)),
+			// The states' own, as the one of the whole country isn't free.
+			new MapLayer(GERMANY_PHOTO, "Orthofoto", "10–20 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("DE"), GERMAN_STATES),
 			// Of states, cantons and cities, where they are better than their country's. The names are short, so that the
 			// sidebar has room for the year.
 			regionalPhoto(VORARLBERG, "Orthofoto 2025", "10 cm", "AT", "Vorarlberg", Outline.load("vorarlberg"),
@@ -118,8 +170,7 @@ public final class MapLayers {
 			new MapLayer(SENTINEL_2, "Sentinel-2 cloudless", "2025, 10 m", LayerCategory.SATELLITE, LayerPlace.WORLDWIDE,
 					TileSource.of("https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg", 14,
 							"Sentinel-2 cloudless 2025 by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2025)")
-							.withShortAttribution("Sentinel-2 cloudless by EOX"),
-					null));
+							.withShortAttribution("Sentinel-2 cloudless by EOX")));
 
 	/**
 	 * An orthophoto of a state, canton or city, cut to it: around it many servers send white or black, which would cover
@@ -128,7 +179,12 @@ public final class MapLayers {
 	private static MapLayer regionalPhoto(String id, String name, String description, String country, String area, Outline outline,
 			TileSource source) {
 		return new MapLayer(id, name, description, LayerCategory.ORTHOPHOTO, new LayerPlace(List.of(country), area, false),
-				source.withOutline(outline).withMinZoom(9), null);
+				source.withOutline(outline).withMinZoom(9));
+	}
+
+	/** Further out than zoom 6, Hesse and Saxony send only white. */
+	private static TileSource germanState(String outline, String url, int maxZoom, String attribution) {
+		return TileSource.of(url, maxZoom, attribution).withOutline(Outline.load("germany/" + outline)).withMinZoom(6);
 	}
 
 	private static MapLayer zurichPhoto(String id, String name, String description, String layer, int maxZoom) {
@@ -164,8 +220,7 @@ public final class MapLayers {
 					custom.category == null ? LayerCategory.OTHER : custom.category, placeOf(custom),
 					TileSource.of(custom.url, Math.clamp(custom.maxZoom, 0, 22), custom.attribution == null ? "" : custom.attribution)
 							.withWhiteAsNoData(custom.whiteIsNoData).withShortAttribution(custom.shortAttribution)
-							.withWhiteTileAsMissing(custom.whiteTileIsMissing),
-					bounds));
+							.withWhiteTileAsMissing(custom.whiteTileIsMissing).withBounds(bounds)));
 		}
 		return new MapLayers(layers);
 	}

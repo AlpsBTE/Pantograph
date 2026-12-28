@@ -1,5 +1,6 @@
 package com.alpsbte.pantograph.tiles;
 
+import static java.util.Map.entry;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -8,11 +9,32 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.alpsbte.pantograph.config.PantographConfig;
 import com.alpsbte.pantograph.projection.GeoPos;
 import java.util.List;
+import java.util.Map;
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 class MapLayersTest {
 
 	private static final MapLayers DEFAULTS = MapLayers.from(new PantographConfig());
+
+	/** The source of a layer that has just one. */
+	private static TileSource source(String id) {
+		List<TileSource> sources = DEFAULTS.get(id).sources();
+		assertEquals(1, sources.size(), id);
+		return sources.getFirst();
+	}
+
+	private static boolean covers(MapLayer layer, GeoPos pos) {
+		return layer.sourceAt(pos).isPresent();
+	}
+
+	/** The one source of a layer that is shown at a place at a zoom. */
+	private static TileSource sourceShown(MapLayer layer, GeoPos place, int zoom) {
+		List<TileSource> sources = layer.sources().stream()
+				.filter(source -> source.contains(place) && source.covers(TileKey.at(place, zoom))).toList();
+		assertEquals(1, sources.size(), () -> place.format() + " at zoom " + zoom + ": " + sources);
+		return sources.getFirst();
+	}
 
 	@Test
 	void tileBounds() {
@@ -29,7 +51,7 @@ class MapLayersTest {
 
 	@Test
 	void nationalLayerCoverage() {
-		MapLayer austria = DEFAULTS.get(MapLayers.BASEMAP_AT);
+		TileSource austria = source(MapLayers.BASEMAP_AT);
 		TileKey vienna = new TileKey(16, 35748, 22724);
 		assertTrue(austria.covers(vienna));
 		// Zoom 2 tile with all of Europe.
@@ -38,13 +60,13 @@ class MapLayersTest {
 		// New York.
 		TileKey newYork = new TileKey(12, 1206, 1539);
 		assertFalse(austria.covers(newYork));
-		assertTrue(DEFAULTS.get(MapLayers.SENTINEL_2).covers(newYork));
+		assertTrue(source(MapLayers.SENTINEL_2).covers(newYork));
 	}
 
 	/** SWISSIMAGE has a coarse satellite image around Switzerland, which must not cover Austria's orthophoto. */
 	@Test
 	void swissOrthophotoIsCutToItsArea() {
-		MapLayer swiss = DEFAULTS.get(MapLayers.SWISSTOPO);
+		TileSource swiss = source(MapLayers.SWISSTOPO);
 		assertTrue(swiss.covers(tileAt(16, 46.948, 7.447)), "Bern");
 		assertTrue(swiss.covers(tileAt(16, 47.141, 9.522)), "Vaduz");
 		assertFalse(swiss.covers(tileAt(16, 47.503, 9.747)), "Bregenz, within the rectangle around Switzerland");
@@ -54,9 +76,9 @@ class MapLayersTest {
 	/** Vienna's map is only roughly coloured in around the city. */
 	@Test
 	void viennasMapIsCutToTheCity() {
-		MapLayer vienna = DEFAULTS.get(MapLayers.VIENNA_MAP);
+		TileSource vienna = source(MapLayers.VIENNA_MAP);
 		assertTrue(vienna.covers(tileAt(16, 48.2082, 16.3738)), "Stephansplatz");
-		assertTrue(vienna.covers(new GeoPos(48.1467, 16.2960)), "Liesing");
+		assertTrue(vienna.contains(new GeoPos(48.1467, 16.2960)), "Liesing");
 		assertFalse(vienna.covers(tileAt(16, 48.3050, 16.3250)), "Klosterneuburg");
 		assertFalse(vienna.covers(tileAt(16, 48.1400, 16.4750)), "Schwechat");
 	}
@@ -67,20 +89,70 @@ class MapLayersTest {
 		assertRegional(MapLayers.VORARLBERG, new GeoPos(47.503, 9.747), new GeoPos(47.166, 9.510));
 		for (String zurich : List.of(MapLayers.ZURICH_SUMMER_2024, MapLayers.ZURICH_WINTER_2021, MapLayers.ZURICH_SUMMER_2026)) {
 			assertRegional(zurich, new GeoPos(47.3717, 8.5423), new GeoPos(47.0505, 8.3064));
-			assertFalse(DEFAULTS.get(zurich).covers(new GeoPos(47.2152, 8.7383)), "the lake near Rapperswil, where there are no photos");
+			assertFalse(covers(DEFAULTS.get(zurich), new GeoPos(47.2152, 8.7383)), "the lake near Rapperswil, where there are no photos");
 		}
 		assertRegional(MapLayers.BASEL, new GeoPos(47.5565, 7.5925), new GeoPos(47.4846, 7.7345));
 		assertRegional(MapLayers.LUCERNE, new GeoPos(47.0505, 8.3064), new GeoPos(47.1662, 8.5155));
 		assertRegional(MapLayers.BERN, new GeoPos(46.9480, 7.4474), new GeoPos(46.7580, 7.6280));
 	}
 
+	/** Each place has the imagery of the state it is in, and of no other. */
+	@Test
+	void germanyIsMadeOfItsStates() {
+		MapLayer germany = DEFAULTS.get(MapLayers.GERMANY_PHOTO);
+		Map<GeoPos, String> places = Map.ofEntries(
+				entry(new GeoPos(48.7758, 9.1829), "lgl-bw.de"),
+				entry(new GeoPos(48.1374, 11.5755), "bayern.de"),
+				entry(new GeoPos(52.5163, 13.3777), "geobasis-bb.de"),
+				entry(new GeoPos(52.3989, 13.0657), "geobasis-bb.de"),
+				entry(new GeoPos(53.0758, 8.8072), "bremen.de"),
+				entry(new GeoPos(53.5396, 8.5809), "bremen.de"),
+				entry(new GeoPos(53.5503, 9.9920), "hamburg.de"),
+				entry(new GeoPos(50.1109, 8.6821), "hessen.de"),
+				entry(new GeoPos(52.3744, 9.7386), "niedersachsen.de"),
+				entry(new GeoPos(53.6288, 11.4148), "geodaten-mv.de"),
+				entry(new GeoPos(51.2254, 6.7763), "nrw.de"),
+				entry(new GeoPos(49.9988, 8.2737), "rlp.de"),
+				entry(new GeoPos(49.2340, 6.9960), "saarland.de"),
+				entry(new GeoPos(51.0520, 13.7370), "sachsen.de"),
+				entry(new GeoPos(52.1316, 11.6399), "sachsen-anhalt.de"),
+				entry(new GeoPos(54.3233, 10.1394), "gdi-sh.de"),
+				entry(new GeoPos(50.9787, 11.0328), "geoportal-th.de"));
+		places.forEach((place, host) -> {
+			TileSource source = sourceShown(germany, place, 16);
+			assertTrue(source.uri(TileKey.at(place, 16)).getHost().endsWith(host), host + ": " + source);
+			assertEquals(source, germany.sourceAt(place).orElseThrow());
+			sourceShown(germany, place, 6);
+		});
+		assertFalse(covers(germany, new GeoPos(47.8095, 13.0550)), "Salzburg");
+		assertFalse(covers(germany, new GeoPos(48.5734, 7.7521)), "Strasbourg");
+	}
+
+	/** They are cut along the same lines: in the middle of the country every place has the imagery of one state. */
+	@Test
+	void germanStatesFitTogether() {
+		MapLayer germany = DEFAULTS.get(MapLayers.GERMANY_PHOTO);
+		Random random = new Random(1);
+		for (int i = 0; i < 5000; i++) {
+			sourceShown(germany, new GeoPos(49.5 + random.nextDouble() * 3.8, 8 + random.nextDouble() * 3.5), 16);
+		}
+	}
+
+	/** Some servers count their zooms from a later one. */
+	@Test
+	void laterFirstZoom() {
+		TileSource source = TileSource.of("https://example.org/{z-5}/{x}/{y}", 19, "");
+		assertEquals("https://example.org/4/271/169", source.uri(new TileKey(9, 271, 169)).toString());
+		assertEquals("https://example.org/14/0/0", source.uri(new TileKey(19, 0, 0)).toString());
+	}
+
 	private static void assertRegional(String id, GeoPos inside, GeoPos outside) {
 		MapLayer layer = DEFAULTS.get(id);
-		assertTrue(layer.covers(inside), id);
-		assertTrue(layer.covers(TileKey.at(inside, 9)), id);
-		assertFalse(layer.covers(TileKey.at(inside, 8)), id);
-		assertFalse(layer.covers(outside), id);
-		assertFalse(layer.covers(TileKey.at(outside, 16)), id);
+		assertTrue(covers(layer, inside), id);
+		assertTrue(source(id).covers(TileKey.at(inside, 9)), id);
+		assertFalse(source(id).covers(TileKey.at(inside, 8)), id);
+		assertFalse(covers(layer, outside), id);
+		assertFalse(source(id).covers(TileKey.at(outside, 16)), id);
 	}
 
 	private static TileKey tileAt(int zoom, double lat, double lon) {
@@ -92,18 +164,18 @@ class MapLayersTest {
 	void places() {
 		GeoPos bangs = new GeoPos(47.27, 9.54);
 		MapLayer photo = DEFAULTS.get(MapLayers.SWISSTOPO);
-		assertFalse(photo.covers(bangs), "a few hundred metres into Austria");
+		assertFalse(covers(photo, bangs), "a few hundred metres into Austria");
 		assertTrue(photo.isWithin(bangs, 1));
-		assertTrue(DEFAULTS.get(MapLayers.SWISSTOPO_MAP).covers(bangs));
-		assertTrue(DEFAULTS.get(MapLayers.BASEMAP_AT).covers(bangs));
-		assertFalse(DEFAULTS.get(MapLayers.SWISSTOPO_MAP).covers(new GeoPos(47.503, 9.747)), "Bregenz");
-		assertTrue(DEFAULTS.get(MapLayers.OSM).covers(bangs));
+		assertTrue(covers(DEFAULTS.get(MapLayers.SWISSTOPO_MAP), bangs));
+		assertTrue(covers(DEFAULTS.get(MapLayers.BASEMAP_AT), bangs));
+		assertFalse(covers(DEFAULTS.get(MapLayers.SWISSTOPO_MAP), new GeoPos(47.503, 9.747)), "Bregenz");
+		assertTrue(covers(DEFAULTS.get(MapLayers.OSM), bangs));
 	}
 
 	/** Without its own bounds, those of the outline. */
 	@Test
 	void boundsOfTheOutline() {
-		GeoBounds bounds = DEFAULTS.get(MapLayers.SWISSTOPO).bounds();
+		GeoBounds bounds = source(MapLayers.SWISSTOPO).bounds();
 		assertEquals(45.817, bounds.minLat(), 1e-3);
 		assertEquals(5.9546, bounds.minLon(), 1e-3);
 		assertEquals(47.8094, bounds.maxLat(), 1e-3);
@@ -116,8 +188,8 @@ class MapLayersTest {
 		assertTrue(TileDownloader.isNoDataWhite(0xFFF8FAF5), "JPEG noise around white");
 		assertFalse(TileDownloader.isNoDataWhite(0xFFE8E8E8), "light grey roof");
 		assertFalse(TileDownloader.isNoDataWhite(0xFFFFFFC0), "bright but tinted");
-		assertTrue(DEFAULTS.get(MapLayers.BASEMAP_AT).source().whiteIsNoData());
-		assertFalse(DEFAULTS.get(MapLayers.SENTINEL_2).source().whiteIsNoData());
+		assertTrue(source(MapLayers.BASEMAP_AT).whiteIsNoData());
+		assertFalse(source(MapLayers.SENTINEL_2).whiteIsNoData());
 	}
 
 	/** A white roof or car is part of the photo; "no data" is a large white area. */
@@ -137,11 +209,11 @@ class MapLayersTest {
 
 	@Test
 	void nationalMaps() {
-		MapLayer swiss = DEFAULTS.get(MapLayers.SWISSTOPO_MAP);
-		MapLayer austria = DEFAULTS.get(MapLayers.BASEMAP_AT_MAP);
-		assertTrue(swiss.source().whiteTileIsMissing());
-		assertFalse(swiss.source().whiteIsNoData(), "white inside a map tile is content");
-		assertFalse(austria.source().whiteIsNoData());
+		TileSource swiss = source(MapLayers.SWISSTOPO_MAP);
+		TileSource austria = source(MapLayers.BASEMAP_AT_MAP);
+		assertTrue(swiss.whiteTileIsMissing());
+		assertFalse(swiss.whiteIsNoData(), "white inside a map tile is content");
+		assertFalse(austria.whiteIsNoData());
 		// Bern is covered by the Swiss map, not by the Austrian one.
 		TileKey bern = new TileKey(15, 17061, 11532);
 		assertTrue(swiss.covers(bern));
@@ -151,15 +223,15 @@ class MapLayersTest {
 	/** A WMS is asked for the area of a tile; further out than it shows anything, not at all. */
 	@Test
 	void cadastres() {
-		MapLayer austria = DEFAULTS.get(MapLayers.BEV_CADASTRE);
+		TileSource austria = source(MapLayers.BEV_CADASTRE);
 		TileKey vienna = new TileKey(16, 35748, 22724);
-		String url = austria.source().uri(vienna).toString();
+		String url = austria.uri(vienna).toString();
 		assertTrue(url.contains("&BBOX=1822258.754,6141256.601,1822870.251,6141868.097&"), url);
 		assertTrue(austria.covers(vienna));
 		assertTrue(austria.covers(vienna.ancestor(2)));
 		assertFalse(austria.covers(vienna.ancestor(3)), "empty at zoom 13");
 
-		MapLayer swiss = DEFAULTS.get(MapLayers.SWISS_CADASTRE);
+		TileSource swiss = source(MapLayers.SWISS_CADASTRE);
 		assertTrue(swiss.covers(tileAt(15, 47.141, 9.522)), "Vaduz");
 		assertFalse(swiss.covers(tileAt(14, 47.141, 9.522)), "Vaduz at zoom 14");
 		assertFalse(swiss.covers(tileAt(16, 47.503, 9.747)), "Bregenz");
@@ -207,12 +279,12 @@ class MapLayersTest {
 
 		MapLayers layers = MapLayers.from(config);
 		assertEquals(MapLayers.BUILT_IN.size() + 1, layers.all().size(), "built-in + topo, OSM replaced, broken ignored");
-		assertEquals(new GeoBounds(45, 5, 48, 11), layers.get("topo").bounds());
+		assertEquals(new GeoBounds(45, 5, 48, 11), layers.get("topo").sources().getFirst().bounds());
 		assertEquals(LayerCategory.MAP, layers.get("topo").category());
 		assertEquals(new LayerPlace(List.of("FR"), "Savoie", false), layers.get("topo").place(), "without what is no code");
 		assertEquals(LayerPlace.UNKNOWN, layers.get(MapLayers.OSM).place());
 		assertEquals(LayerCategory.OTHER, layers.get(MapLayers.OSM).category(), "without a category");
-		assertEquals("https://tiles.example.org/{z}/{x}/{y}.png", layers.get(MapLayers.OSM).source().urlTemplate());
+		assertEquals("https://tiles.example.org/{z}/{x}/{y}.png", layers.get(MapLayers.OSM).sources().getFirst().urlTemplate());
 		assertEquals(MapLayers.OSM, layers.all().getFirst().id(), "a replaced layer keeps its place");
 	}
 }

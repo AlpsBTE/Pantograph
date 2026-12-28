@@ -265,7 +265,7 @@ public final class PantographConfig {
 		public double defaultZoom = 16;
 		/** Deepest zoom, past the tile server's maxZoom (tiles get scaled up). */
 		public double maxZoom = 21;
-		/** Tile textures kept in memory per layer (256 KiB of RAM and of video memory each). */
+		/** Tile textures kept in memory per tile source (256 KiB of RAM and of video memory each). */
 		public int maxLoadedTiles = 256;
 	}
 

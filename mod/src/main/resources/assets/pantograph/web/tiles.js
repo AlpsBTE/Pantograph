@@ -15,23 +15,23 @@ const NO_DATA_MIN_PART = 0.01;
 
 const ancestor = (key, levels) => ({z: key.z - levels, x: key.x >> levels, y: key.y >> levels});
 
-/** A layer's tiles. States: loading (also while queued), loaded, notFound (none this deep), missing. */
+/** A source's tiles. States: loading (also while queued), loaded, notFound (none this deep), missing. */
 class Tiles {
 	slots = new Map();
 
-	constructor(layer, store) {
-		this.layer = layer;
+	constructor(source, store) {
+		this.source = source;
 		this.store = store;
 	}
 
 	covers(key) {
-		if (key.z < this.layer.minZoom) {
+		if (key.z < this.source.minZoom || key.z > this.source.lastZoom) {
 			return false;
 		}
-		if (!this.layer.bounds) {
+		if (!this.source.bounds) {
 			return true;
 		}
-		const [minLat, minLon, maxLat, maxLon] = this.layer.bounds;
+		const [minLat, minLon, maxLat, maxLon] = this.source.bounds;
 		const n = 2 ** key.z;
 		return minLat < latitudeOf(key.y / n) && latitudeOf((key.y + 1) / n) < maxLat
 			&& minLon < (key.x + 1) / n * 360 - 180 && key.x / n * 360 - 180 < maxLon;
@@ -67,7 +67,7 @@ export class TileStore {
 	frame = 0;
 	queue = [];
 	running = new Set();
-	layers = new Map();
+	sources = new Map();
 	/** Tells this page's requests from another's. */
 	page = crypto.randomUUID();
 	requests = 0;
@@ -77,77 +77,84 @@ export class TileStore {
 		this.onLoaded = onLoaded;
 	}
 
-	of(layer) {
-		if (!this.layers.has(layer.id)) {
-			this.layers.set(layer.id, new Tiles(layer, this));
+	of(source) {
+		if (!this.sources.has(source.id)) {
+			this.sources.set(source.id, new Tiles(source, this));
 		}
-		return this.layers.get(layer.id);
+		return this.sources.get(source.id);
 	}
 
 	/** Forgets everything, e.g. when the layers may have changed. */
 	clear() {
 		this.running.forEach(slot => slot.abort.abort());
-		this.layers.forEach(tiles => tiles.slots.forEach(slot => tiles.forget(slot)));
-		this.layers.clear();
+		this.sources.forEach(tiles => tiles.slots.forEach(slot => tiles.forget(slot)));
+		this.sources.clear();
 		this.queue = [];
 	}
 
 	/**
 	 * Draws the layers, given topmost first. Where one has no imagery, the ones below it show; their tiles are only asked
-	 * for there, not where they are covered or while the tile above is still loading.
+	 * for there, not where they are covered or while the tile above is still loading. A layer's own sources don't wait for each other.
 	 *
-	 * @return the layers to credit: those that put something on screen, or the topmost while nothing is loaded yet
+	 * @return the sources to credit: those that put something on screen, or the topmost there while nothing is loaded yet
 	 */
 	draw(context, view, layers) {
+		const sources = layers.flatMap(layer => layer.sources);
 		this.frame++;
 		const shown = new Set();
+		const onScreen = new Set();
 		// One grid for all of them; those that don't go as deep are scaled up in it.
-		for (const place of layers.length > 0 ? view.tiles(Math.max(...layers.map(layer => layer.maxZoom))) : []) {
-			// Down to the first layer that covers what is below it, then drawn from there up.
+		for (const place of sources.length > 0 ? view.tiles(Math.max(...sources.map(source => source.maxZoom))) : []) {
+			// Down to the first one that covers what is below it, then drawn from there up.
 			const pieces = [];
 			let request = true;
+			let covered = false;
 			for (const layer of layers) {
-				const {slot, loading} = this.#piece(this.of(layer), place.key, request);
-				if (slot) {
-					pieces.push([layer, slot]);
-					if (!slot.transparent) {
-						break;
+				let anyLoading = false;
+				for (const source of layer.sources) {
+					const tiles = this.of(source);
+					if (covered || !tiles.covers(place.key)) {
+						continue;
 					}
+					onScreen.add(source);
+					const {slot, loading} = this.#piece(tiles, place.key, request);
+					if (slot) {
+						pieces.push([source, slot]);
+						covered = !slot.transparent;
+					}
+					anyLoading ||= loading;
 				}
-				request &&= !loading;
+				request &&= !anyLoading;
 			}
-			for (const [layer, slot] of pieces.reverse()) {
+			for (const [source, slot] of pieces.reverse()) {
 				blit(context, slot, place.key, place);
-				shown.add(layer);
+				shown.add(source);
 			}
 		}
 		this.#dropUnwanted();
 		this.#evict();
 		this.#pump();
-		return shown.size > 0 ? layers.filter(layer => shown.has(layer)) : layers.slice(0, 1);
+		return shown.size > 0 ? sources.filter(source => shown.has(source)) : sources.filter(source => onScreen.has(source)).slice(0, 1);
 	}
 
 	/**
-	 * What a layer has for a place: its tile, or the deepest one there is if the place is deeper than the source goes. Where
+	 * What a source has for a place it covers: its tile, or the deepest one there is if the place is deeper than the source goes. Where
 	 * the server has no tile this deep, the nearest one further up stands in, scaled up.
 	 *
-	 * @return {slot (none if it has nothing yet), loading: whether the layer's own tile is still to come}
+	 * @return {slot (none if it has nothing yet), loading: whether the source's own tile is still to come}
 	 */
 	#piece(tiles, key, request) {
-		if (!tiles.covers(key)) {
-			return {};
-		}
-		const own = ancestor(key, Math.max(0, key.z - tiles.layer.maxZoom));
+		const own = ancestor(key, Math.max(0, key.z - tiles.source.maxZoom));
 		if (!request) {
 			return {slot: this.#loaded(tiles, own)};
 		}
-		for (let levels = 0; levels <= Math.min(own.z - tiles.layer.minZoom, MAX_STAND_IN_LEVELS); levels++) {
+		for (let levels = 0; levels <= Math.min(own.z - tiles.source.minZoom, MAX_STAND_IN_LEVELS); levels++) {
 			const slot = tiles.get(ancestor(own, levels));
 			if (slot.state === 'loaded') {
 				return {slot};
 			}
 			if (slot.state === 'loading') {
-				// The one right above a tile that isn't there usually is; further up, the layer more likely has nothing here.
+				// The one right above a tile that isn't there usually is; further up, the source more likely has nothing here.
 				return levels <= 1 ? {slot: this.#loaded(tiles, own), loading: true} : {};
 			}
 			if (slot.state !== 'notFound') {
@@ -185,7 +192,7 @@ export class TileStore {
 	}
 
 	#evict() {
-		const slots = [...this.layers.values()].flatMap(tiles => [...tiles.slots.values()]).filter(slot => slot.state === 'loaded');
+		const slots = [...this.sources.values()].flatMap(tiles => [...tiles.slots.values()]).filter(slot => slot.state === 'loaded');
 		if (slots.length > MAX_LOADED) {
 			slots.filter(slot => slot.frame < this.frame).sort((a, b) => a.frame - b.frame)
 				.slice(0, slots.length - MAX_LOADED).forEach(slot => slot.tiles.forget(slot));
@@ -204,7 +211,7 @@ export class TileStore {
 		const wanted = [...this.running].filter(other => !other.abort.signal.aborted).map(other => other.number);
 		this.running.add(slot);
 		try {
-			const {retry, ...loaded} = await loadTile(slot.tiles.layer, slot.key, {page: this.page, number: slot.number, wanted}, slot.abort.signal);
+			const {retry, ...loaded} = await loadTile(slot.tiles.source, slot.key, {page: this.page, number: slot.number, wanted}, slot.abort.signal);
 			Object.assign(slot, loaded, {retryAt: retry ? Date.now() + RETRY_MILLIS : 0});
 		} catch (error) {
 			if (slot.abort.signal.aborted) {
@@ -225,20 +232,20 @@ export class TileStore {
  *
  * @return {state (loaded, notFound or missing), image, transparent, retry: whether it may be there later}
  */
-export async function loadTile(layer, key, request = {}, signal = undefined) {
-	const {status, blob} = await fetchTile(layer.id, key, request, signal);
-	return blob ? decode(blob, layer) : {state: status === 404 ? 'notFound' : 'missing', retry: status !== 404 && status !== 422};
+export async function loadTile(source, key, request = {}, signal = undefined) {
+	const {status, blob} = await fetchTile(source.id, key, request, signal);
+	return blob ? decode(blob, source) : {state: status === 404 ? 'notFound' : 'missing', retry: status !== 404 && status !== 422};
 }
 
 const isNoDataWhite = (data, i) => Math.min(data[i], data[i + 1], data[i + 2]) >= NO_DATA_WHITE_MIN;
 
 /** Reads the image and what is see-through in it, as TileDownloader does. */
-async function decode(blob, layer) {
+async function decode(blob, source) {
 	let transparent = false;
 	let image = await createImageBitmap(blob);
 	const {width, height} = image;
 	// JPEGs have no transparency of their own.
-	if (blob.type === 'image/png' || layer.whiteIsNoData || layer.whiteTileIsMissing) {
+	if (blob.type === 'image/png' || source.whiteIsNoData || source.whiteTileIsMissing) {
 		const canvas = new OffscreenCanvas(width, height);
 		const context = canvas.getContext('2d', {willReadFrequently: true});
 		context.drawImage(image, 0, 0);
@@ -252,11 +259,11 @@ async function decode(blob, layer) {
 				white++;
 			}
 		}
-		if (layer.whiteTileIsMissing && white === width * height) {
+		if (source.whiteTileIsMissing && white === width * height) {
 			image.close();
 			return {state: 'missing'};
 		}
-		if (layer.whiteIsNoData && white >= NO_DATA_MIN_PART * width * height) {
+		if (source.whiteIsNoData && white >= NO_DATA_MIN_PART * width * height) {
 			transparent = true;
 			for (let i = 0; i < data.length; i += 4) {
 				if (isNoDataWhite(data, i)) {

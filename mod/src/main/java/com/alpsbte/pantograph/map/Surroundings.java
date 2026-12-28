@@ -6,6 +6,7 @@ import com.alpsbte.pantograph.tiles.GeoBounds;
 import com.alpsbte.pantograph.tiles.LayerGroups;
 import com.alpsbte.pantograph.tiles.MapLayer;
 import com.alpsbte.pantograph.tiles.MapLayers;
+import com.alpsbte.pantograph.tiles.TileSource;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,9 +24,9 @@ public final class Surroundings {
 	private GeoPos place = new GeoPos(0, 0);
 	private GeoBounds area = new GeoBounds(0, 0, 0, 0);
 	private long steppedAt = 0;
-	/** Per layer id, what {@link #shows} and {@link #covers} have answered. */
+	/** Per layer id, what {@link #shows} and {@link #sourceHere} have answered. */
 	private final Map<String, Boolean> shown = new HashMap<>();
-	private final Map<String, Boolean> covering = new HashMap<>();
+	private final Map<String, Optional<TileSource>> covering = new HashMap<>();
 
 	private MapLayers layers = null;
 	private List<String> favorites = List.of();
@@ -69,9 +70,9 @@ public final class Surroundings {
 		return this.shown.computeIfAbsent(layer.id(), id -> layer.touches(this.area));
 	}
 
-	/** Whether the layer has imagery where the player is. */
-	public boolean covers(MapLayer layer) {
-		return this.covering.computeIfAbsent(layer.id(), id -> layer.covers(this.place));
+	/** The layer's source that has imagery where the player is. */
+	public Optional<TileSource> sourceHere(MapLayer layer) {
+		return this.covering.computeIfAbsent(layer.id(), id -> layer.sourceAt(this.place));
 	}
 
 	/** All the layers there are, by place. */

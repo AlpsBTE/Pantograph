@@ -32,7 +32,7 @@ class LayerGroupsTest {
 
 	private static MapLayer layer(String id, LayerCategory category, LayerPlace place, GeoBounds bounds) {
 		return new MapLayer(id, id, "", category, place,
-				TileSource.of("https://example.org/{z}/{x}/{y}", 19, ""), bounds);
+				TileSource.of("https://example.org/{z}/{x}/{y}", 19, "").withBounds(bounds));
 	}
 
 	/** Each group's title, with its layers unless they are folded up; then how many. */

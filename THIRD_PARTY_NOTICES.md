@@ -62,6 +62,20 @@ screen always shows the credit of every source on screen.
   [EOX](https://cloudless.eox.at).
 - **basemap.at standard map and Orthofoto**: Datenquelle: basemap.at, licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **basemap.de**: © GeoBasis-DE / [BKG](https://www.bkg.bund.de) (year the tiles were downloaded), licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Orthofoto of Germany**, made of the states' orthophotos:
+  - Licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): Bavaria (Bayerische Vermessungsverwaltung –
+    www.geodaten.bayern.de), Bremen (Landesamt GeoInformation Bremen), Lower Saxony (© GeoBasis-DE/LGLN),
+    Mecklenburg-Vorpommern (© GeoBasis-DE/M-V), Schleswig-Holstein (© GeoBasis-DE/LVermGeo SH) and Thuringia (© GDI-Th).
+  - Licensed under the [Data licence Germany – attribution – version 2.0](https://www.govdata.de/dl-de/by-2-0):
+    Baden-Württemberg (LGL, www.lgl-bw.de), Berlin and Brandenburg (© GeoBasis-DE/LGB), Hamburg (Freie und Hansestadt
+    Hamburg, Landesbetrieb Geoinformation und Vermessung), Rhineland-Palatinate (© GeoBasis-DE / LVermGeoRP,
+    www.lvermgeo.rlp.de), Saarland (© GeoBasis DE/LVGL-SL), Saxony (© GeoSN) and Saxony-Anhalt (© GeoBasis-DE/LVermGeo ST).
+  - Free to use under the [Data licence Germany – Zero – version 2.0](https://www.govdata.de/dl-de/zero-2-0): Hesse
+    (Hessische Verwaltung für Bodenmanagement und Geoinformation) and North Rhine-Westphalia (Geobasis NRW).
+  - Far out, Bavaria is a satellite image: Bayerische Vermessungsverwaltung, © Europäische Union, enthält Copernicus
+    Sentinel-2 Daten 2018, verarbeitet durch das Bundesamt für Kartographie und Geodäsie (BKG).
 - **swisstopo national maps (Landeskarten) and SWISSIMAGE**: © Data: swisstopo, free geodata of the Swiss
   Confederation (no registration; desktop applications count as fair use), subject to the
   [terms of use](https://www.geo.admin.ch/en/general-terms-of-use-fsdi).
@@ -95,6 +109,10 @@ The mod jar contains simplified outlines that the regional layers are cut to:
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 - The cantons of Zurich (without a part of the lake that has no photos), Basel-Stadt and Lucerne, and the city of
   Bern, made from swissBOUNDARIES3D (© swisstopo, same terms as above).
+- The German states, made from the Verwaltungsgebiete 1:25 000 (© [BKG](https://www.bkg.bund.de) (2026)
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+  [data sources](https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_vg25.pdf)). They are moved a
+  little to where both neighbours have photos, and leave out water that has none.
 
 ## Country borders
 

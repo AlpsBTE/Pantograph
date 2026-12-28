@@ -7,6 +7,7 @@ import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** The outline of a country, or of several: closed lines, one inside another being a hole. Thread-safe. */
@@ -20,62 +21,84 @@ public final class Outline {
 		void erase(int x, int y);
 	}
 
-	/** Each line's x and y in turn, as Web Mercator from 0 to 1 across the world: tiles are squares in it. */
-	private final double[][] lines;
-	/** The rectangle around each line: {least x, least y, greatest x, greatest y}. */
-	private final double[][] boxes;
-	private final Path2D.Double path = new Path2D.Double(Path2D.WIND_EVEN_ODD);
+	/**
+	 * @param lines each line's x and y in turn, as Web Mercator from 0 to 1 across the world: tiles are squares in it
+	 * @param boxes the rectangle around each line: {least x, least y, greatest x, greatest y}
+	 * @param box   the rectangle around all of them
+	 */
+	private record Shape(double[][] lines, double[][] boxes, Path2D path, Rectangle2D box, GeoBounds bounds) {
+
+		static Shape of(double[][][] points) {
+			double[][] lines = new double[points.length][];
+			double[][] boxes = new double[points.length][];
+			Path2D.Double path = new Path2D.Double(Path2D.WIND_EVEN_ODD);
+			for (int i = 0; i < points.length; i++) {
+				double[] line = new double[points[i].length * 2];
+				double[] box = {1, 1, 0, 0};
+				for (int j = 0; j < points[i].length; j++) {
+					line[2 * j] = Mercator.x(points[i][j][0]);
+					line[2 * j + 1] = Mercator.y(points[i][j][1]);
+					if (j == 0) {
+						path.moveTo(line[0], line[1]);
+					} else {
+						path.lineTo(line[2 * j], line[2 * j + 1]);
+					}
+				}
+				for (int j = 0; j < line.length; j++) {
+					box[j % 2] = Math.min(box[j % 2], line[j]);
+					box[2 + j % 2] = Math.max(box[2 + j % 2], line[j]);
+				}
+				path.closePath();
+				lines[i] = line;
+				boxes[i] = box;
+			}
+			Rectangle2D box = path.getBounds2D();
+			return new Shape(lines, boxes, path, box, new GeoBounds(Mercator.latitudeOf(box.getMaxY()), Mercator.longitudeOf(box.getMinX()),
+					Mercator.latitudeOf(box.getMinY()), Mercator.longitudeOf(box.getMaxX())));
+		}
+	}
+
+	private final CompletableFuture<Shape> shape;
 	/** The map asks for every tile on screen in every frame. */
 	private final Map<TileKey, Boolean> touched = new ConcurrentHashMap<>();
 
 	/** @param lines per line its points, as {longitude, latitude} in degrees; the last one connects to the first */
 	Outline(double[][][] lines) {
-		this.lines = new double[lines.length][];
-		this.boxes = new double[lines.length][];
-		for (int i = 0; i < lines.length; i++) {
-			double[] line = new double[lines[i].length * 2];
-			double[] box = {1, 1, 0, 0};
-			for (int j = 0; j < lines[i].length; j++) {
-				line[2 * j] = Mercator.x(lines[i][j][0]);
-				line[2 * j + 1] = Mercator.y(lines[i][j][1]);
-				if (j == 0) {
-					this.path.moveTo(line[0], line[1]);
-				} else {
-					this.path.lineTo(line[2 * j], line[2 * j + 1]);
-				}
-			}
-			for (int j = 0; j < line.length; j++) {
-				box[j % 2] = Math.min(box[j % 2], line[j]);
-				box[2 + j % 2] = Math.max(box[2 + j % 2], line[j]);
-			}
-			this.path.closePath();
-			this.lines[i] = line;
-			this.boxes[i] = box;
-		}
+		this(CompletableFuture.completedFuture(Shape.of(lines)));
 	}
 
-	/** One of the mod's own outlines. */
+	private Outline(CompletableFuture<Shape> shape) {
+		this.shape = shape;
+	}
+
+	/** One of the mod's own outlines, read in the background: only the first use waits for it. */
 	static Outline load(String name) {
-		return new Outline(Assets.read("outline/" + name + ".json", TypeToken.get(double[][][].class)));
+		return new Outline(CompletableFuture.supplyAsync(() ->
+				Shape.of(Assets.read("outline/" + name + ".json", TypeToken.get(double[][][].class)))));
+	}
+
+	private Shape shape() {
+		return this.shape.join();
 	}
 
 	/** The rectangle around it. */
 	public GeoBounds bounds() {
-		Rectangle2D box = this.path.getBounds2D();
-		return new GeoBounds(Mercator.latitudeOf(box.getMaxY()), Mercator.longitudeOf(box.getMinX()),
-				Mercator.latitudeOf(box.getMinY()), Mercator.longitudeOf(box.getMaxX()));
+		return this.shape().bounds();
 	}
 
 	public boolean contains(GeoPos pos) {
-		return this.path.contains(Mercator.x(pos.lon()), Mercator.y(pos.lat()));
+		return this.shape().path().contains(Mercator.x(pos.lon()), Mercator.y(pos.lat()));
 	}
 
 	/** Whether any of the tile is inside. */
 	public boolean touches(TileKey key) {
+		double size = 1.0 / TileKey.tilesPerSide(key.z());
+		if (!this.shape().box().intersects(key.x() * size, key.y() * size, size, size)) {
+			return false;
+		}
 		Boolean known = this.touched.get(key);
 		if (known == null) {
-			double size = 1.0 / TileKey.tilesPerSide(key.z());
-			known = this.path.intersects(key.x() * size, key.y() * size, size, size);
+			known = this.shape().path().intersects(key.x() * size, key.y() * size, size, size);
 			if (this.touched.size() >= MAX_REMEMBERED) {
 				this.touched.clear();
 			}
@@ -88,7 +111,7 @@ public final class Outline {
 	public boolean touches(GeoBounds area) {
 		double x = Mercator.x(area.minLon());
 		double y = Mercator.y(area.maxLat());
-		return this.path.intersects(x, y, Mercator.x(area.maxLon()) - x, Mercator.y(area.minLat()) - y);
+		return this.shape().path().intersects(x, y, Mercator.x(area.maxLon()) - x, Mercator.y(area.minLat()) - y);
 	}
 
 	/** Whether a place is inside, or no further away than a distance in km. */
@@ -104,7 +127,8 @@ public final class Outline {
 	public double distance(GeoPos pos, double within) {
 		double x = Mercator.x(pos.lon());
 		double y = Mercator.y(pos.lat());
-		if (this.path.contains(x, y)) {
+		Shape shape = this.shape();
+		if (shape.path().contains(x, y)) {
 			return 0;
 		}
 		// The size of a kilometre in the projection depends on the latitude.
@@ -112,11 +136,11 @@ public final class Outline {
 		double best = within / scale * (within / scale);
 		// Also around the back of the world.
 		for (int turn = -1; turn <= 1; turn++) {
-			for (int i = 0; i < this.lines.length; i++) {
-				double[] box = this.boxes[i];
+			for (int i = 0; i < shape.lines().length; i++) {
+				double[] box = shape.boxes()[i];
 				if (square(Math.max(0, Math.max(box[0] - x - turn, x + turn - box[2])))
 						+ square(Math.max(0, Math.max(box[1] - y, y - box[3]))) < best) {
-					best = Math.min(best, squareDistance(this.lines[i], x + turn, y));
+					best = Math.min(best, squareDistance(shape.lines()[i], x + turn, y));
 				}
 			}
 		}
@@ -142,7 +166,7 @@ public final class Outline {
 	/** Whether all of the tile is inside. */
 	public boolean contains(TileKey key) {
 		double size = 1.0 / TileKey.tilesPerSide(key.z());
-		return this.path.contains(key.x() * size, key.y() * size, size, size);
+		return this.shape().path().contains(key.x() * size, key.y() * size, size, size);
 	}
 
 	/** Erases the pixels of a tile's image that are outside. */
@@ -171,7 +195,7 @@ public final class Outline {
 	private double[] crossings(double y) {
 		double[] crossings = new double[16];
 		int count = 0;
-		for (double[] line : this.lines) {
+		for (double[] line : this.shape().lines()) {
 			double lastX = line[line.length - 2];
 			double lastY = line[line.length - 1];
 			for (int i = 0; i < line.length; i += 2) {

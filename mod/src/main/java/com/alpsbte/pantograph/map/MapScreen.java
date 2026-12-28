@@ -30,7 +30,6 @@ import com.alpsbte.pantograph.minimap.MinimapSection;
 import com.alpsbte.pantograph.players.OtherPlayers;
 import com.alpsbte.pantograph.players.PlayersSection;
 import com.alpsbte.pantograph.config.PantographConfig;
-import com.alpsbte.pantograph.tiles.MapLayer;
 import com.alpsbte.pantograph.tiles.TileSource;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.net.URI;
@@ -84,6 +83,8 @@ public final class MapScreen extends Screen {
 	private static final int GROUP_GAP = 6;
 	/** Longest the scale bar gets, in GUI pixels (its label comes on top). */
 	private static final int SCALE_BAR_MAX = 80;
+	/** If the credits need more lines, the sources' short ones are shown. */
+	private static final int MAX_CREDIT_LINES = 4;
 
 	private static final long NOTICE_FADE_MILLIS = 500;
 	private static final int NOTICE_ERROR = 0xD04040;
@@ -99,7 +100,6 @@ public final class MapScreen extends Screen {
 	private Sidebar sidebar;
 	/** Credit lines of the tile sources drawn this frame, bottom right. */
 	private List<FormattedCharSequence> attributionLines = List.of();
-	private int attributionWidth = 0;
 	private boolean follow = true;
 	private boolean dragging = false;
 	private Optional<PlayerLocator.Fix> fix = Optional.empty();
@@ -406,7 +406,7 @@ public final class MapScreen extends Screen {
 
 		graphics.fill(0, 0, this.width, this.height, BACKGROUND);
 
-		List<MapLayer> shown = TileRenderer.draw(graphics, ratio, this.view, 0, 0, Pantograph.layerStack().visible());
+		List<TileSource> shown = TileRenderer.draw(graphics, ratio, this.view, 0, 0, Pantograph.layerStack().visible());
 		if (Pantograph.config().journeyMap.show) {
 			JourneyMapOverlay.draw(graphics, this.view, new Matrix3x2f().scale((float) (1 / ratio)),
 					new double[] {0, 0, this.view.width(), this.view.height()}, Pantograph.config().journeyMap, true);
@@ -424,24 +424,21 @@ public final class MapScreen extends Screen {
 					guiScale, new float[] {0, 0, this.width, this.height}, Pantograph.config().selection, true,
 					Math.max(2, guiScale), hoverable ? mouseX : Double.NaN, hoverable ? mouseY : Double.NaN);
 		}
-		this.layoutAttribution(String.join(" | ", TileRenderer.credits(shown, TileSource::attribution)));
+		this.attributionLines = this.creditLines(TileRenderer.credits(shown, TileSource::attribution));
+		if (this.attributionLines.size() > MAX_CREDIT_LINES) {
+			this.attributionLines = this.creditLines(TileRenderer.credits(shown, TileSource::shortAttribution));
+		}
 	}
 
-	/** Wraps the credit into lines that fit between the scale bar and the right edge. */
-	private void layoutAttribution(String credit) {
-		if (credit.isBlank()) {
-			this.attributionLines = List.of();
-			this.attributionWidth = 0;
-			return;
+	/** Wraps the credits into lines that fit between the scale bar and the right edge. */
+	private List<FormattedCharSequence> creditLines(List<String> credits) {
+		if (credits.isEmpty()) {
+			return List.of();
 		}
 		// Room left of it: the widest the scale bar's panel gets.
 		int scalePanel = SCALE_BAR_MAX + this.font.width("5000 km") + 3 * PADDING;
 		int maxWidth = Math.max(60, this.width - scalePanel - 4 * PADDING);
-		this.attributionLines = this.font.split(Component.literal(credit), maxWidth);
-		this.attributionWidth = 0;
-		for (FormattedCharSequence line : this.attributionLines) {
-			this.attributionWidth = Math.max(this.attributionWidth, this.font.width(line));
-		}
+		return this.font.split(Component.literal(String.join(" | ", credits)), maxWidth);
 	}
 
 	/** Height of the credit block bottom right, including its background margin. */
@@ -652,7 +649,7 @@ public final class MapScreen extends Screen {
 		// Bottom right: the credit of the tile sources on screen, always visible.
 		if (!this.attributionLines.isEmpty()) {
 			int top = bottom - this.attributionLines.size() * this.font.lineHeight;
-			int left = this.width - PADDING - this.attributionWidth;
+			int left = this.width - PADDING - this.attributionLines.stream().mapToInt(this.font::width).max().orElse(0);
 			graphics.fill(left - 2, top - 2, this.width - PADDING + 2, bottom + 1, PANEL);
 			for (int i = 0; i < this.attributionLines.size(); i++) {
 				FormattedCharSequence text = this.attributionLines.get(i);

@@ -34,13 +34,13 @@ export class Layers {
 	/** The id of the only category listed, or null for all. */
 	category = null;
 	/** What the game says about where the player is and what is on screen: {groups, covering, showing}; see WebMap.layersNear in the mod. */
-	near = {groups: [], covering: [], showing: null};
+	near = {groups: [], covering: {}, showing: null};
 	/** The place that was asked for, and the one the pictures are of. */
 	asked = null;
 	place = null;
 	/** Countries of the folded groups that were opened. */
 	unfolded = new Set();
-	/** The pictures' tiles by layer and tile: promises of an image, or of null. */
+	/** The pictures' tiles by source and tile: promises of an image, or of null. */
 	pictures = new Map();
 
 	/**
@@ -197,11 +197,12 @@ export class Layers {
 	async #fill(picture) {
 		const {place} = this;
 		const layer = this.all.get(picture.dataset.layer);
-		if (!layer || !this.near.covering.includes(layer.id)) {
+		const source = layer?.sources[this.near.covering[layer.id]];
+		if (!source) {
 			picture.querySelector('canvas')?.remove();
 			return;
 		}
-		const found = place && await this.#tile(layer, layer.pictureZoom, MAX_LEVELS_UP);
+		const found = place && await this.#tile(source, source.pictureZoom, MAX_LEVELS_UP);
 		if (found && place === this.place) {
 			const canvas = el('canvas', {width: PICTURE_SIZE, height: PICTURE_SIZE});
 			const {image, left, top} = found;
@@ -212,16 +213,16 @@ export class Layers {
 	}
 
 	/** The tile of the pictures' place, or one further up: {image, left, top: the part around the place}; null if there is none. */
-	async #tile(layer, z, levels) {
+	async #tile(source, z, levels) {
 		const x = mercatorX(this.place.lon) * 2 ** z;
 		const y = mercatorY(this.place.lat) * 2 ** z;
 		const key = {z, x: Math.floor(x), y: Math.floor(y)};
-		const id = `${layer.id}/${z}/${key.x}/${key.y}`;
+		const id = `${source.id}/${z}/${key.x}/${key.y}`;
 		if (!this.pictures.has(id)) {
 			if (this.pictures.size >= MAX_PICTURES) {
 				this.pictures.clear();
 			}
-			this.pictures.set(id, loadTile(layer, key).catch(() => ({state: 'missing', retry: true})));
+			this.pictures.set(id, loadTile(source, key).catch(() => ({state: 'missing', retry: true})));
 			this.pictures.get(id).then(({retry}) => {
 				if (retry) {
 					setTimeout(() => {
@@ -233,7 +234,7 @@ export class Layers {
 		}
 		const {state, image} = await this.pictures.get(id);
 		if (!image) {
-			return state === 'notFound' && levels > 0 && z > layer.minZoom ? this.#tile(layer, z - 1, levels - 1) : null;
+			return state === 'notFound' && levels > 0 && z > source.minZoom ? this.#tile(source, z - 1, levels - 1) : null;
 		}
 		const start = part => Math.max(0, Math.min(TILE_SIZE - PICTURE_PIXELS, part * TILE_SIZE - PICTURE_PIXELS / 2));
 		return {image, left: start(x - key.x), top: start(y - key.y)};

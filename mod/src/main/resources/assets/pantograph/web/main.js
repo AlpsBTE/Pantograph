@@ -23,6 +23,8 @@ const HOVER_RADIUS = 9;
 const LINE_WIDTH = 2;
 const GUI_SCALE = 2;
 const SCALE_BAR_MAX = 160;
+// If the credits need more lines, the sources' short ones are shown.
+const MAX_CREDIT_LINES = 4;
 const NOTICE_GAP = 16;
 const EDGE = '#101010';
 const EDGE_ALPHA = 0.69;
@@ -52,6 +54,7 @@ let menuTarget = null;
 let failure = null;
 /** The notice on the page: made again only when it changes. */
 let shownNotice = null;
+let creditsMeasured = '';
 
 const ratio = () => window.devicePixelRatio || 1;
 const text = key => info?.texts[key] ?? '';
@@ -126,8 +129,24 @@ function draw() {
 		drawPin(menuTarget);
 	}
 	updateScale();
-	setText($('credits'), [...new Set(shown.map(layer => layer.attribution).filter(Boolean))].join(' | '));
+	showCredits(shown);
 	$('center').setAttribute('aria-pressed', follow);
+}
+
+function showCredits(shown) {
+	const credits = of => [...new Set(shown.map(of).filter(Boolean))].join(' | ');
+	const full = credits(source => source.attribution);
+	const measured = `${canvas.clientWidth} ${full}`;
+	if (measured === creditsMeasured) {
+		return;
+	}
+	creditsMeasured = measured;
+	const element = $('credits');
+	element.textContent = full;
+	const style = getComputedStyle(element);
+	if (element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) > MAX_CREDIT_LINES * parseFloat(style.lineHeight)) {
+		element.textContent = credits(source => source.shortAttribution);
+	}
 }
 
 function playerNow() {

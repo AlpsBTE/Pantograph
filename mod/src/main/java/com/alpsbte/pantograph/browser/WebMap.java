@@ -34,6 +34,7 @@ import com.alpsbte.pantograph.tiles.Outline;
 import com.alpsbte.pantograph.tiles.TileDownloader;
 import com.alpsbte.pantograph.tiles.TileFetcher;
 import com.alpsbte.pantograph.tiles.TileKey;
+import com.alpsbte.pantograph.tiles.TileSource;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -100,8 +101,8 @@ final class WebMap {
 			"commands.unfavorite", "commands.empty.commands", "commands.empty.patterns", "commands.empty.search", "commands.empty");
 	private static final int MAX_TEXT_LENGTH = 512;
 
-	/** Per layer id; guarded by itself. */
-	private static final Map<String, TileFetcher> fetchers = new HashMap<>();
+	/** Guarded by itself. */
+	private static final Map<TileSource, TileFetcher> fetchers = new HashMap<>();
 
 	private WebMap() {}
 
@@ -157,43 +158,49 @@ final class WebMap {
 	// Tiles
 
 	/**
-	 * The tile at {@code <layer id>/<z>/<x>/<y>}, cut to its source's outline; null if there is no such layer or tile, or
-	 * it isn't wanted anymore.
+	 * The tile at {@code <layer id>/<number of its source>/<z>/<x>/<y>}, cut to the source's outline; null if there is no
+	 * such layer, source or tile, or it isn't wanted anymore.
 	 * Blocks; not on the render thread.
 	 */
 	static TileFetcher.Result tile(String path, BooleanSupplier wanted) throws InterruptedException {
 		String[] parts = path.split("/");
-		if (parts.length < 4) {
+		if (parts.length < 5) {
 			return null;
 		}
 		int n = parts.length;
+		int number;
 		TileKey key;
 		try {
+			number = Integer.parseInt(parts[n - 4]);
 			key = new TileKey(Integer.parseInt(parts[n - 3]), Integer.parseInt(parts[n - 2]), Integer.parseInt(parts[n - 1]));
 		} catch (NumberFormatException e) {
 			return null;
 		}
 		// A custom layer's id may contain slashes.
-		String id = String.join("/", List.of(parts).subList(0, n - 3));
+		String id = String.join("/", List.of(parts).subList(0, n - 4));
 		MapLayer layer = Pantograph.layers().get(id);
-		if (layer == null || key.z() < 0 || key.z() > layer.source().maxZoom()) {
+		if (layer == null || number < 0 || number >= layer.sources().size()) {
+			return null;
+		}
+		TileSource source = layer.sources().get(number);
+		if (key.z() < 0 || key.z() > source.maxZoom()) {
 			return null;
 		}
 		int perSide = TileKey.tilesPerSide(key.z());
 		if (key.x() < 0 || key.y() < 0 || key.x() >= perSide || key.y() >= perSide) {
 			return null;
 		}
-		if (!layer.covers(key)) {
+		if (!source.covers(key)) {
 			// Not "not found": there is no point in looking further up.
 			return new TileFetcher.Result(null, TileDownloader.Failure.UNUSABLE);
 		}
 		TileFetcher fetcher;
 		synchronized (fetchers) {
-			fetcher = fetchers.computeIfAbsent(id, unused -> new TileFetcher(layer.source(), Pantograph.tileCache(layer.source()),
+			fetcher = fetchers.computeIfAbsent(source, unused -> new TileFetcher(source, Pantograph.tileCache(source),
 					Pantograph.config().downloads.maxConcurrentDownloads, Pantograph.userAgent()));
 		}
 		TileFetcher.Result result = fetcher.fetch(key, wanted);
-		Outline outline = layer.source().outline();
+		Outline outline = source.outline();
 		return outline == null || result == null || result.data() == null || outline.contains(key) ? result : cut(result.data(), key, outline);
 	}
 
@@ -215,10 +222,9 @@ final class WebMap {
 		return new TileFetcher.Result(null, TileDownloader.Failure.UNUSABLE);
 	}
 
-	/** Closes the connections to the tile servers; they are opened again when needed (with the current layers). */
+	/** Forgets the tile servers; the current layers' are asked again when needed. */
 	static void closeTiles() {
 		synchronized (fetchers) {
-			fetchers.values().forEach(TileFetcher::close);
 			fetchers.clear();
 		}
 	}
@@ -258,22 +264,12 @@ final class WebMap {
 			entry.add("labelUnderPlace", BrowserBridge.GSON.toJsonTree(LayerLabel.of(layer, true, LayerNames.GAME)));
 			entry.addProperty("search", LayerGroups.searchText(layer, LayerNames.GAME));
 			entry.add("countries", BrowserBridge.GSON.toJsonTree(layer.place().countries()));
-			entry.addProperty("pictureZoom", layer.pictureZoom());
 			entry.addProperty("category", layer.category().name());
-			entry.addProperty("minZoom", layer.source().minZoom());
-			entry.addProperty("maxZoom", layer.source().maxZoom());
-			entry.addProperty("attribution", layer.source().attribution());
-			entry.addProperty("whiteIsNoData", layer.source().whiteIsNoData());
-			entry.addProperty("whiteTileIsMissing", layer.source().whiteTileIsMissing());
-			GeoBounds bounds = layer.bounds();
-			if (bounds != null) {
-				JsonArray box = new JsonArray();
-				box.add(bounds.minLat());
-				box.add(bounds.minLon());
-				box.add(bounds.maxLat());
-				box.add(bounds.maxLon());
-				entry.add("bounds", box);
+			JsonArray sources = new JsonArray();
+			for (TileSource source : layer.sources()) {
+				sources.add(source(layer, source));
 			}
+			entry.add("sources", sources);
 			layers.add(entry);
 		}
 		json.add("layers", layers);
@@ -286,10 +282,33 @@ final class WebMap {
 		return json;
 	}
 
+	private static JsonObject source(MapLayer layer, TileSource source) {
+		JsonObject json = new JsonObject();
+		json.addProperty("id", layer.id() + "/" + layer.sources().indexOf(source));
+		json.addProperty("pictureZoom", layer.pictureZoom(source));
+		json.addProperty("minZoom", source.minZoom());
+		json.addProperty("lastZoom", source.lastZoom());
+		json.addProperty("maxZoom", source.maxZoom());
+		json.addProperty("attribution", source.attribution());
+		json.addProperty("shortAttribution", source.shortAttribution());
+		json.addProperty("whiteIsNoData", source.whiteIsNoData());
+		json.addProperty("whiteTileIsMissing", source.whiteTileIsMissing());
+		GeoBounds bounds = source.bounds();
+		if (bounds != null) {
+			JsonArray box = new JsonArray();
+			box.add(bounds.minLat());
+			box.add(bounds.minLon());
+			box.add(bounds.maxLat());
+			box.add(bounds.maxLon());
+			json.add("bounds", box);
+		}
+		return json;
+	}
+
 	/**
-	 * What {@link Surroundings} are for the game's own map: all layers by place, those with imagery at the player's place and
-	 * those with some on screen. Asked for often while the map or the player moves, so the render thread only says which
-	 * layers there are.
+	 * What {@link Surroundings} are for the game's own map: all layers by place, those with imagery at the player's place
+	 * (with the number of the source that has it) and those with some on screen. Asked for often while the map or the player
+	 * moves, so the render thread only says which layers there are.
 	 */
 	static JsonObject layersNear(GeoPos place, GeoBounds area) {
 		record Layers(List<MapLayer> all, List<String> favorites) {}
@@ -309,7 +328,11 @@ final class WebMap {
 		}
 		JsonObject json = new JsonObject();
 		json.add("groups", groups);
-		json.add("covering", ids(layers.all().stream().filter(layer -> layer.covers(place))));
+		JsonObject covering = new JsonObject();
+		for (MapLayer layer : layers.all()) {
+			layer.sourceAt(place).ifPresent(source -> covering.addProperty(layer.id(), layer.sources().indexOf(source)));
+		}
+		json.add("covering", covering);
 		json.add("showing", ids(layers.all().stream().filter(layer -> layer.touches(area))));
 		return json;
 	}

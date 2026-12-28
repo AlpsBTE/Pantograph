@@ -8,6 +8,7 @@ import com.alpsbte.pantograph.tiles.LayerNames;
 import com.alpsbte.pantograph.tiles.MapLayer;
 import com.alpsbte.pantograph.tiles.Mercator;
 import com.alpsbte.pantograph.tiles.TileKey;
+import com.alpsbte.pantograph.tiles.TileSource;
 import com.alpsbte.pantograph.tiles.TileTextures;
 import com.alpsbte.pantograph.ui.Ui;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -38,12 +39,12 @@ public final class LayerPainter implements AutoCloseable {
 	private static final float PICTURE_PART = (float) PICTURE_PIXELS / MapView.TILE_SIZE;
 	/** Tile levels to go up for a picture if there is none this deep. */
 	private static final int MAX_LEVELS_UP = 3;
-	/** Tiles kept per layer: the picture's, and those it was made of at the places before. */
+	/** Tiles kept per source: the picture's, and those it was made of at the places before. */
 	private static final int MAX_LOADED = 8;
 
 	private final Surroundings surroundings;
-	/** Per layer id. Not the map's own: a layer in the menu may not be on the map, and its picture is another zoom's. */
-	private final Map<String, TileTextures> tiles = new HashMap<>();
+	/** Per source. Not the map's own: a layer in the menu may not be on the map, and its picture is another zoom's. */
+	private final Map<TileSource, TileTextures> tiles = new HashMap<>();
 	/** The last picture per layer id, which stays until the next one is loaded. */
 	private final Map<String, Picture> pictures = new HashMap<>();
 	/** What the layers are called, by themselves and under their place. */
@@ -51,12 +52,12 @@ public final class LayerPainter implements AutoCloseable {
 	private final Map<MapLayer, LayerLabel> labelsUnderPlace = new IdentityHashMap<>();
 
 	/** Part of a tile: its top left corner, from 0 to 1. */
-	private record Picture(TileKey tile, float u, float v) {
+	private record Picture(TileTextures tiles, TileKey tile, float u, float v) {
 
 		/** The part around a place, as far as the tile goes. */
-		static Picture around(GeoPos place, TileKey tile) {
+		static Picture around(GeoPos place, TileTextures tiles, TileKey tile) {
 			int perSide = TileKey.tilesPerSide(tile.z());
-			return new Picture(tile, start(Mercator.x(place.lon()) * perSide - tile.x()), start(Mercator.y(place.lat()) * perSide - tile.y()));
+			return new Picture(tiles, tile, start(Mercator.x(place.lon()) * perSide - tile.x()), start(Mercator.y(place.lat()) * perSide - tile.y()));
 		}
 
 		private static float start(double at) {
@@ -118,24 +119,22 @@ public final class LayerPainter implements AutoCloseable {
 		graphics.fill(left + 1, top + 1, left + PICTURE_SIZE - 1, top + PICTURE_SIZE - 1, Ui.CONTROL);
 		Ui.glyphCentered(graphics, icon(layer.category()), left, top, PICTURE_SIZE, PICTURE_SIZE, Ui.TEXT_DIM);
 		// Over the icon, which stays visible where a tile is empty: some servers have such tiles outside their country.
-		if (this.surroundings.covers(layer)) {
-			this.drawTile(graphics, layer, left, top);
-		}
+		this.surroundings.sourceHere(layer).ifPresent(source -> this.drawTile(graphics, layer, source, left, top));
 	}
 
-	private void drawTile(GuiGraphicsExtractor graphics, MapLayer layer, int left, int top) {
-		TileTextures tiles = this.tiles.computeIfAbsent(layer.id(),
-				id -> new TileTextures(layer.source(), Pantograph.tileCache(layer.source()), 1, Pantograph.userAgent(), MAX_LOADED));
+	private void drawTile(GuiGraphicsExtractor graphics, MapLayer layer, TileSource source, int left, int top) {
+		TileTextures tiles = this.tiles.computeIfAbsent(source,
+				unused -> new TileTextures(source, Pantograph.tileCache(source), 1, Pantograph.userAgent(), MAX_LOADED));
 		GeoPos place = this.surroundings.place();
-		TileKey key = TileKey.at(place, layer.pictureZoom());
-		for (int up = 0; up < MAX_LEVELS_UP && key.z() > layer.source().minZoom() && tiles.get(key) == null && tiles.isNotFound(key); up++) {
+		TileKey key = TileKey.at(place, layer.pictureZoom(source));
+		for (int up = 0; up < MAX_LEVELS_UP && key.z() > source.minZoom() && tiles.get(key) == null && tiles.isNotFound(key); up++) {
 			key = key.ancestor(1);
 		}
 		if (tiles.get(key) != null) {
-			this.pictures.put(layer.id(), Picture.around(place, key));
+			this.pictures.put(layer.id(), Picture.around(place, tiles, key));
 		}
 		Picture picture = this.pictures.get(layer.id());
-		GpuTextureView texture = picture == null ? null : tiles.get(picture.tile());
+		GpuTextureView texture = picture == null ? null : picture.tiles().get(picture.tile());
 		if (texture == null) {
 			return;
 		}

@@ -25,12 +25,12 @@ public final class TileRenderer {
 	private static final int MAX_STAND_IN_LEVELS = 6;
 
 	/**
-	 * What a layer has for one square of the map.
+	 * What a source has for one square of the map.
 	 *
 	 * @param texture     its tile there, or one further up; null if it has nothing (yet)
 	 * @param tile        which tile that is
 	 * @param transparent whether what is below shows through
-	 * @param loading     whether the layer's own tile is still to come
+	 * @param loading     whether the source's own tile is still to come
 	 */
 	private record Piece(GpuTextureView texture, TileKey tile, boolean transparent, boolean loading) {
 		static final Piece NOTHING = new Piece(null, null, true, false);
@@ -39,28 +39,26 @@ public final class TileRenderer {
 	private TileRenderer() {}
 
 	/**
-	 * Draws the visible tiles of the layers. Where a layer has no imagery (outside its area, a missing tile, or
+	 * Draws the visible tiles of the layers. Where one has no imagery (outside its area, a missing tile, or
 	 * transparent "no data" pixels), the ones below it show. Tiles of a lower layer are only requested there, not where
-	 * it is covered or while the tile above is still loading.
+	 * it is covered or while the tile above is still loading. A layer's own sources don't wait for each other: they have its
+	 * parts next to each other.
 	 *
 	 * @param ratio   screen pixels per GUI unit (the view works in screen pixels)
 	 * @param originX GUI position of the view's top left corner
 	 * @param layers  topmost first
-	 * @return the layers to credit: those that put imagery on screen, or the topmost while nothing is loaded yet
+	 * @return the sources to credit: those that put imagery on screen, or the topmost there while nothing is loaded yet
 	 */
-	public static List<MapLayer> draw(GuiGraphicsExtractor graphics, double ratio, MapView view, float originX, float originY,
+	public static List<TileSource> draw(GuiGraphicsExtractor graphics, double ratio, MapView view, float originX, float originY,
 			List<MapLayer> layers) {
 		if (layers.isEmpty()) {
 			return List.of();
 		}
-		int count = layers.size();
+		List<TileSource> sources = layers.stream().flatMap(layer -> layer.sources().stream()).toList();
+		int count = sources.size();
+		// Only of those that have imagery on screen.
 		TileTextures[] tiles = new TileTextures[count];
-		int maxZoom = 0;
-		for (int i = 0; i < count; i++) {
-			tiles[i] = Pantograph.tiles(layers.get(i));
-			tiles[i].beginFrame();
-			maxZoom = Math.max(maxZoom, layers.get(i).source().maxZoom());
-		}
+		int maxZoom = sources.stream().mapToInt(TileSource::maxZoom).max().getAsInt();
 		boolean[] shown = new boolean[count];
 		Piece[] pieces = new Piece[count];
 		// One grid for all of them; those that don't go as deep are scaled up in it.
@@ -74,15 +72,30 @@ public final class TileRenderer {
 			}
 			for (int col = 0; col < layout.columns(); col++) {
 				TileKey square = new TileKey(layout.tileZoom(), Math.floorMod(layout.firstX() + col, perSide), tileY);
-				// Down to the first layer that covers what is below it, then drawn from there up.
+				// Down to the first one that covers what is below it, then drawn from there up.
 				int depth = 0;
 				boolean request = true;
 				boolean covered = false;
-				while (depth < count && !covered) {
-					Piece piece = pieceOf(layers.get(depth), tiles[depth], square, request);
-					pieces[depth++] = piece;
-					covered = !piece.transparent();
-					request &= !piece.loading();
+				for (MapLayer layer : layers) {
+					int below = depth + layer.sources().size();
+					boolean loading = false;
+					while (depth < below && !covered) {
+						Piece piece = Piece.NOTHING;
+						if (sources.get(depth).covers(square)) {
+							if (tiles[depth] == null) {
+								tiles[depth] = Pantograph.tiles(sources.get(depth));
+								tiles[depth].beginFrame();
+							}
+							piece = pieceOf(tiles[depth], square, request);
+						}
+						pieces[depth++] = piece;
+						covered = !piece.transparent();
+						loading |= piece.loading();
+					}
+					if (covered) {
+						break;
+					}
+					request &= !loading;
 				}
 				double x = layout.originX() + col * layout.tileSize();
 				double y = layout.originY() + row * layout.tileSize();
@@ -94,40 +107,40 @@ public final class TileRenderer {
 				}
 			}
 		}
-		List<MapLayer> credited = IntStream.range(0, count).filter(i -> shown[i]).mapToObj(layers::get).toList();
-		return credited.isEmpty() ? layers.subList(0, 1) : credited;
+		Pantograph.closeIdleTiles();
+		List<TileSource> credited = IntStream.range(0, count).filter(i -> shown[i]).mapToObj(sources::get).toList();
+		return !credited.isEmpty() ? credited
+				: IntStream.range(0, count).filter(i -> tiles[i] != null).limit(1).mapToObj(sources::get).toList();
 	}
 
-	/** The credits of layers, each once: {@link TileSource#attribution} or {@link TileSource#shortAttribution}. */
-	public static List<String> credits(List<MapLayer> layers, Function<TileSource, String> credit) {
-		return layers.stream().map(MapLayer::source).map(credit).filter(text -> !text.isBlank()).distinct().toList();
+	/** The credits of sources, each once: {@link TileSource#attribution} or {@link TileSource#shortAttribution}. */
+	public static List<String> credits(List<TileSource> sources, Function<TileSource, String> credit) {
+		return sources.stream().map(credit).filter(text -> !text.isBlank()).distinct().toList();
 	}
 
 	/**
-	 * What a layer has for a square: its tile, or the deepest one there is if the square is deeper than the source goes.
+	 * What a source has for a square it covers: its tile, or the deepest one there is if the square is deeper than the source goes.
 	 *
-	 * <p>Where the server has no tile this deep (it answered "not found"), the layer's nearest tile further up stands
+	 * <p>Where the server has no tile this deep (it answered "not found"), the source's nearest tile further up stands
 	 * in, scaled up: national orthophotos often have their deepest zoom only in some cities. Outside the imagery that
 	 * tile is "no data" too, so what is below still shows there.
 	 *
 	 * @param request whether to ask for tiles that aren't loaded
 	 */
-	private static Piece pieceOf(MapLayer layer, TileTextures tiles, TileKey square, boolean request) {
-		if (!layer.covers(square)) {
-			return Piece.NOTHING;
-		}
-		TileKey own = square.ancestor(Math.max(0, square.z() - layer.source().maxZoom()));
+	private static Piece pieceOf(TileTextures tiles, TileKey square, boolean request) {
+		TileSource source = tiles.source();
+		TileKey own = square.ancestor(Math.max(0, square.z() - source.maxZoom()));
 		if (!request) {
 			return loadedPiece(tiles, own, false);
 		}
-		for (int levels = 0; levels <= Math.min(own.z() - layer.source().minZoom(), MAX_STAND_IN_LEVELS); levels++) {
+		for (int levels = 0; levels <= Math.min(own.z() - source.minZoom(), MAX_STAND_IN_LEVELS); levels++) {
 			TileKey tile = own.ancestor(levels);
 			GpuTextureView texture = tiles.get(tile);
 			if (texture != null) {
 				return new Piece(texture, tile, tiles.isTransparent(tile), false);
 			}
 			if (tiles.isLoading(tile)) {
-				// The one right above a tile that isn't there usually is; further up, the layer more likely has nothing here.
+				// The one right above a tile that isn't there usually is; further up, the source more likely has nothing here.
 				return levels <= 1 ? loadedPiece(tiles, own, true) : Piece.NOTHING;
 			}
 			if (!tiles.isNotFound(tile)) {

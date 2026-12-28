@@ -23,8 +23,7 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.function.Predicate;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
@@ -60,10 +59,10 @@ public final class Pantograph implements ClientModInitializer {
 	private static MapLayers layers;
 	private static LayerStack layerStack;
 	/**
-	 * Tile textures per layer id, created when a layer is first drawn. Only those of layers that are shown are
+	 * Tile textures per source, created when it is first drawn. Only those of layers that are shown are
 	 * kept; all are closed on disconnect and config reload.
 	 */
-	private static final Map<String, TileTextures> tiles = new HashMap<>();
+	private static final Map<TileSource, TileTextures> tiles = new HashMap<>();
 
 	@Override
 	public void onInitializeClient() {
@@ -173,14 +172,7 @@ public final class Pantograph implements ClientModInitializer {
 	private static void layersChanged() {
 		config.layers = layerStack.toConfig();
 		saveConfig();
-		Set<String> shown = layerStack.visible().stream().map(MapLayer::id).collect(Collectors.toSet());
-		tiles.entrySet().removeIf(entry -> {
-			boolean unused = !shown.contains(entry.getKey());
-			if (unused) {
-				entry.getValue().close();
-			}
-			return unused;
-		});
+		closeTiles(textures -> layerStack.visible().stream().noneMatch(layer -> layer.sources().contains(textures.source())));
 	}
 
 	/** The tile textures of the layers drawn in this session. */
@@ -188,13 +180,15 @@ public final class Pantograph implements ClientModInitializer {
 		return tiles.values();
 	}
 
-	/** The tile textures of a layer, created on first use. */
-	public static TileTextures tiles(MapLayer layer) {
-		return tiles.computeIfAbsent(layer.id(), id -> {
-			TileSource source = layer.source();
-			return new TileTextures(source, tileCache(source), config.downloads.maxConcurrentDownloads, userAgent(),
-					config.map.maxLoadedTiles);
-		});
+	/** The tile textures of a source, created on first use. */
+	public static TileTextures tiles(TileSource source) {
+		return tiles.computeIfAbsent(source, unused -> new TileTextures(source, tileCache(source),
+				config.downloads.maxConcurrentDownloads, userAgent(), config.map.maxLoadedTiles));
+	}
+
+	/** Frees the textures of the sources that left the screen a while ago. */
+	public static void closeIdleTiles() {
+		closeTiles(TileTextures::isIdle);
 	}
 
 	/** The tiles of a source on disk; the in-game map and the one in the browser share them. */
@@ -226,8 +220,17 @@ public final class Pantograph implements ClientModInitializer {
 	}
 
 	private static void closeTiles() {
-		tiles.values().forEach(TileTextures::close);
-		tiles.clear();
+		closeTiles(textures -> true);
+	}
+
+	private static void closeTiles(Predicate<TileTextures> which) {
+		tiles.values().removeIf(textures -> {
+			boolean close = which.test(textures);
+			if (close) {
+				textures.close();
+			}
+			return close;
+		});
 	}
 
 	/** Identifies the application, as the OSM tile usage policy requires. */

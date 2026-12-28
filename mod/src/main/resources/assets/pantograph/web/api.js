@@ -39,7 +39,7 @@ export async function image(path) {
  *
  * @param request {page, number, wanted}: tells the mod which earlier requests it can drop (see TileRequests there)
  */
-export async function tile(layer, key, request, signal) {
-	const response = await fetch(`/v1/map/tiles/${encodeURIComponent(layer)}/${key.z}/${key.x}/${key.y}?${new URLSearchParams(request)}`, {headers: HEADERS, signal});
+export async function tile(source, key, request, signal) {
+	const response = await fetch(`/v1/map/tiles/${encodeURIComponent(source)}/${key.z}/${key.x}/${key.y}?${new URLSearchParams(request)}`, {headers: HEADERS, signal});
 	return {status: response.status, blob: response.ok ? await response.blob() : null};
 }

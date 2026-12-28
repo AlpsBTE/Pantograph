@@ -135,7 +135,7 @@ button img { width: 22px; height: 22px; image-rendering: pixelated; transform: t
 .picture:has(canvas) { border-color: #000; }
 .picture > * { grid-area: 1 / 1; }
 .picture canvas { width: 32px; height: 32px; }
-.picture .glyph { height: auto; width: 18px; }
+.picture .glyph { height: auto; width: 20px; }
 .name { flex: 1; min-width: 0; text-align: left; }
 .name .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name small { display: flex; flex-wrap: wrap; height: 20px; overflow: hidden; white-space: nowrap; font-size: inherit; color: var(--text-dim); }

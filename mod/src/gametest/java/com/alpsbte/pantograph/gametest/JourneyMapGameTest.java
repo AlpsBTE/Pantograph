@@ -56,22 +56,15 @@ public final class JourneyMapGameTest implements FabricClientGameTest {
 			context.waitForScreen(MapScreen.class);
 			TestLayers.waitForTiles(context);
 
-			// The JourneyMap section, right under the layers. The test window is small: collapse the layers first,
-			// then the section's first row is its toggle.
+			// The JourneyMap section, right under the layers. The test window is small: collapse the layers first
+			// and expand it, then its first row is its toggle.
 			context.clickScreenButton("pantograph.map.sidebar");
 			context.waitTicks(5);
 			double scale = context.computeOnClient(client -> (double) client.getWindow().getWidth() / client.getWindow().getGuiScaledWidth());
 			int guiWidth = context.computeOnClient(client -> client.getWindow().getGuiScaledWidth());
-			int rowX = guiWidth - 4 - 170 + 60;
-			int layerHeaderY = 4 + 20 + 4 + 1 + 9;
-			context.getInput().setCursorPos(rowX * scale, layerHeaderY * scale);
-			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-			context.waitTicks(2);
-			int toggleY = 4 + 20 + 4 + 1 + 18 + 18 + 3 + 9;
-			context.getInput().setCursorPos(rowX * scale, toggleY * scale);
-			context.waitTicks(2);
-			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-			context.waitTicks(2);
+			TestSidebar.toggle(context, scale, "layer");
+			TestSidebar.toggle(context, scale, "journeymap");
+			TestMouse.click(context, scale, guiWidth - 90, TestSidebar.rowsTop(context, "journeymap") + 9);
 			if (!context.computeOnClient(client -> Pantograph.config().journeyMap.show)) {
 				throw new AssertionError("The JourneyMap toggle in the sidebar did not turn the overlay on");
 			}
@@ -85,10 +78,9 @@ public final class JourneyMapGameTest implements FabricClientGameTest {
 			context.runOnClient(client -> Pantograph.LOGGER.info("Game test: {} JourneyMap regions drawn; {}",
 					JourneyMapOverlay.drawnRegions(), JourneyMapOverlay.status().getString()));
 			context.takeScreenshot("pantograph-journeymap");
-			// The layers expanded again (the sidebar remembers it).
-			context.getInput().setCursorPos(rowX * scale, layerHeaderY * scale);
-			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-			context.waitTicks(2);
+			// Only the layers expanded again (the sidebar remembers it).
+			TestSidebar.toggle(context, scale, "journeymap");
+			TestSidebar.toggle(context, scale, "layer");
 
 			// Lower opacity, and the sidebar closed for a clean view.
 			context.runOnClient(client -> Pantograph.config().journeyMap.opacity = 40);

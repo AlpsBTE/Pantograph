@@ -2,22 +2,22 @@
 import {get, post} from './api.js';
 import {el} from './dom.js';
 
-const collapsedIds = () => new Set(JSON.parse(localStorage.getItem('collapsed') ?? '[]'));
+const expandedIds = () => new Set(JSON.parse(localStorage.getItem('expanded') ?? '["layer"]'));
 
-/** A section that opens and closes by its title; the browser remembers which are closed. */
+/** A section that opens and closes by its title; the browser remembers which are open. At first only the layers. */
 export function section(id, title, ...content) {
-	const body = el('div', {className: 'section', hidden: collapsedIds().has(id)}, ...content);
+	const body = el('div', {className: 'section', hidden: !expandedIds().has(id)}, ...content);
 	const header = el('button', {className: 'section-title'}, title);
 	const show = () => header.setAttribute('aria-expanded', !body.hidden);
 	header.onclick = () => {
 		body.hidden = !body.hidden;
-		const ids = collapsedIds();
+		const ids = expandedIds();
 		if (body.hidden) {
-			ids.add(id);
-		} else {
 			ids.delete(id);
+		} else {
+			ids.add(id);
 		}
-		localStorage.setItem('collapsed', JSON.stringify([...ids]));
+		localStorage.setItem('expanded', JSON.stringify([...ids]));
 		show();
 	};
 	show();

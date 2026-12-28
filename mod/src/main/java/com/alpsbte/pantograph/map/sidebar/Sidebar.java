@@ -30,8 +30,8 @@ public final class Sidebar {
 	static final int TEXT_DIM = 0xFF8A8F96;
 	private static final int SCROLLBAR = 0xFF5A5F66;
 
-	/** Sections collapsed by the player, kept while the game runs. */
-	private static final Set<String> COLLAPSED = new HashSet<>();
+	/** Expanded sections, kept while the game runs. At first only the layers. */
+	private static final Set<String> EXPANDED = new HashSet<>(Set.of(LayerSection.ID));
 
 	private final Font font;
 	private final List<SidebarSection> sections;
@@ -108,8 +108,8 @@ public final class Sidebar {
 		int top = this.y + 1 - (int) this.scroll;
 		for (SidebarSection section : this.sections) {
 			if (mouseY >= top && mouseY < top + HEADER_HEIGHT) {
-				if (!COLLAPSED.remove(section.id())) {
-					COLLAPSED.add(section.id());
+				if (!EXPANDED.remove(section.id())) {
+					EXPANDED.add(section.id());
 				}
 				this.scroll = Math.clamp(this.scroll, 0, this.maxScroll());
 				return true;
@@ -186,6 +186,6 @@ public final class Sidebar {
 	}
 
 	private static boolean isExpanded(SidebarSection section) {
-		return !COLLAPSED.contains(section.id());
+		return EXPANDED.contains(section.id());
 	}
 }

@@ -20,6 +20,8 @@ import net.minecraft.network.chat.Component;
  */
 public final class LayerSection extends SidebarSection {
 
+	static final String ID = "layer";
+
 	private static final int PADDING = 3;
 	private static final int BUTTON_HEIGHT = 16;
 	private static final int BUTTON_MARGIN = 6;
@@ -55,7 +57,7 @@ public final class LayerSection extends SidebarSection {
 	 * @param adding whether that is open
 	 */
 	public LayerSection(Runnable onAdd, BooleanSupplier adding, Surroundings surroundings, LayerPainter painter) {
-		super("layer", Component.translatable("pantograph.sidebar.layer"));
+		super(ID, Component.translatable("pantograph.sidebar.layer"));
 		this.onAdd = onAdd;
 		this.adding = adding;
 		this.surroundings = surroundings;

@@ -1,5 +1,7 @@
 package com.alpsbte.pantograph.gametest;
 
+import static com.alpsbte.pantograph.gametest.TestMouse.click;
+
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.commands.CommandLibrary;
 import com.alpsbte.pantograph.commands.CommandPanel;
@@ -79,38 +81,29 @@ public final class CommandsGameTest implements FabricClientGameTest {
 			context.waitTicks(2);
 			context.takeScreenshot("commands-context-menu");
 			List<String> history = chatHistory(context);
-			FakeWorldEdit.lastCommand = null;
-			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-			context.waitFor(client -> FakeWorldEdit.lastCommand != null, 100);
-			expect("first favourite", "/line orange", FakeWorldEdit.lastCommand);
+			expectCommand(context, "first favourite", "/line orange", () -> context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT));
 			context.waitTicks(5);
 			context.takeScreenshot("commands-ran");
 			expect("chat history, turned off", history.toString(), chatHistory(context).toString());
 
-			// Turned on in the sidebar: its last row, at the bottom when scrolled all the way down.
+			// Turned on in the sidebar.
 			context.clickScreenButton("pantograph.map.sidebar");
 			context.waitTicks(2);
 			int sidebarX = context.computeOnClient(client -> client.getWindow().getGuiScaledWidth() - 90);
-			// Above the credit line (and 3) with a gap of 4 on either side; then the border (1), the padding (3) and half a row.
-			int lastRowY = context.computeOnClient(client -> client.getWindow().getGuiScaledHeight() - client.font.lineHeight) - 3 - 2 * 4 - 1 - 3 - 9;
-			context.getInput().setCursorPos(sidebarX * scale, lastRowY * scale);
-			context.getInput().scroll(-100);
-			context.waitTicks(2);
-			click(context, scale, sidebarX, lastRowY);
+			TestSidebar.toggle(context, scale, "layer");
+			TestSidebar.toggle(context, scale, "command");
+			click(context, scale, sidebarX, TestSidebar.rowsTop(context, "command") + 9);
 			context.takeScreenshot("commands-sidebar");
 			if (!context.computeOnClient(client -> Pantograph.config().command.addToChatHistory)) {
-				throw new AssertionError("The sidebar's last row did not turn the chat history on");
+				throw new AssertionError("The sidebar's toggle did not turn the chat history on");
 			}
-			context.getInput().scroll(100);
-			context.waitTicks(2);
+			TestSidebar.toggle(context, scale, "command");
+			TestSidebar.toggle(context, scale, "layer");
 			context.clickScreenButton("pantograph.map.sidebar");
 
 			// Undo in the toolbar, twice: once in the history, as when typed twice.
 			for (int i = 0; i < 2; i++) {
-				FakeWorldEdit.lastCommand = null;
-				context.clickScreenButton("pantograph.commands.undo");
-				context.waitFor(client -> FakeWorldEdit.lastCommand != null, 100);
-				expect("undo", "/undo", FakeWorldEdit.lastCommand);
+				expectCommand(context, "undo", "/undo", () -> context.clickScreenButton("pantograph.commands.undo"));
 			}
 			List<String> withUndo = chatHistory(context);
 			expect("chat history after undo", "//undo", withUndo.getLast());
@@ -145,10 +138,8 @@ public final class CommandsGameTest implements FabricClientGameTest {
 			// Line, then Tab takes the first entry (the block granite), Enter runs it.
 			click(context, scale, panel[0] + 20, operationY(context, panel, 2));
 			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_TAB));
-			FakeWorldEdit.lastCommand = null;
-			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RETURN));
-			context.waitFor(client -> FakeWorldEdit.lastCommand != null, 100);
-			expect("composed", "/line granite", FakeWorldEdit.lastCommand);
+			expectCommand(context, "composed", "/line granite",
+					() -> context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RETURN)));
 			context.waitTicks(5);
 			context.takeScreenshot("commands-panel-ran");
 
@@ -226,10 +217,8 @@ public final class CommandsGameTest implements FabricClientGameTest {
 			context.takeScreenshot("commands-chat-history");
 			expect("arrow up in chat", "/" + last, context.computeOnClient(client -> client.gui.screen().children().stream()
 					.filter(EditBox.class::isInstance).map(child -> ((EditBox) child).getValue()).findFirst().orElseThrow()));
-			FakeWorldEdit.lastCommand = null;
-			context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RETURN));
-			context.waitFor(client -> FakeWorldEdit.lastCommand != null, 100);
-			expect("run again from chat", last, FakeWorldEdit.lastCommand);
+			expectCommand(context, "run again from chat", last,
+					() -> context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RETURN)));
 
 			context.runOnClient(client -> {
 				Pantograph.config().command.addToChatHistory = false;
@@ -255,10 +244,12 @@ public final class CommandsGameTest implements FabricClientGameTest {
 		return top + index * rowHeight + rowHeight / 2;
 	}
 
-	private static void click(ClientGameTestContext context, double scale, int x, int y) {
-		context.getInput().setCursorPos(x * scale, y * scale);
-		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-		context.waitTicks(2);
+	/** Does something that runs a command, and checks what the server got. */
+	private static void expectCommand(ClientGameTestContext context, String what, String expected, Runnable action) {
+		FakeWorldEdit.lastCommand = null;
+		action.run();
+		context.waitFor(client -> FakeWorldEdit.lastCommand != null, 100);
+		expect(what, expected, FakeWorldEdit.lastCommand);
 	}
 
 	private static void expect(String what, String expected, String actual) {

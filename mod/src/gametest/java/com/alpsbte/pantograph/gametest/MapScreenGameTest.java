@@ -1,6 +1,7 @@
 package com.alpsbte.pantograph.gametest;
 
-import com.alpsbte.pantograph.journeymap.JourneyMap;
+import static com.alpsbte.pantograph.gametest.TestMouse.click;
+
 import com.alpsbte.pantograph.Pantograph;
 import com.alpsbte.pantograph.location.PlayerLocator;
 import com.alpsbte.pantograph.location.ProjectionContext;
@@ -174,23 +175,15 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 			context.takeScreenshot("pantograph-sidebar");
 			this.checkLayers(context, singleplayer, scale, rowX);
 
-			// Collapse the layer section by its header; the minimap section moves up.
-			context.getInput().setCursorPos(rowX * scale, (4 + 20 + 4 + 1 + 9) * scale);
-			context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-			context.waitTicks(2);
+			// Collapse the layer section by its header; the others are collapsed from the start.
+			TestSidebar.toggle(context, scale, "layer");
 			context.takeScreenshot("pantograph-sidebar-collapsed");
-			// With JourneyMap installed its section comes next: collapse it too.
-			boolean journeyMap = JourneyMap.installed();
-			int journeyMapHeaderY = 4 + 20 + 4 + 1 + 18 + 9;
-			if (journeyMap) {
-				click(context, scale, rowX, journeyMapHeaderY);
-			}
+			TestSidebar.toggle(context, scale, "minimap");
 
-			// Minimap settings. Rows start below both headers (+ 3 padding): show 18, position 28,
+			// Minimap settings: show 18, position 28,
 			// size 18, zoom 18, rotate 18, coordinates 18, direction 18. Controls sit 6 from the right edge.
 			int innerX = guiWidth - 4 - 170 + 1;
-			int rowsTop = 4 + 20 + 4 + 1 + 18 + (journeyMap ? 18 : 0) + 18 + 3;
-			int positionTop = rowsTop + 18;
+			int positionTop = TestSidebar.rowsTop(context, "minimap") + 18;
 			int zoomTop = positionTop + 28 + 18;
 			int rotateTop = zoomTop + 18;
 			int coordinatesTop = rotateTop + 18;
@@ -213,11 +206,9 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 							+ ", direction " + minimap.showDirection);
 				}
 			});
-			// Expand the sections again (the sidebar remembers it), for the later tests.
-			if (journeyMap) {
-				click(context, scale, rowX, journeyMapHeaderY);
-			}
-			click(context, scale, rowX, 4 + 20 + 4 + 1 + 9);
+			// Only the layers expanded again (the sidebar remembers it), for the later tests.
+			TestSidebar.toggle(context, scale, "minimap");
+			TestSidebar.toggle(context, scale, "layer");
 			context.clickScreenButton("pantograph.map.sidebar");
 			context.waitTicks(2);
 
@@ -420,21 +411,17 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 		context.waitTicks(40);
 		context.takeScreenshot("pantograph-grid-blocks-orthophoto");
 
-		// The Grid section, scrolled into view in the sidebar.
+		// The Grid section, with the layers collapsed to have room for it.
 		context.clickScreenButton("pantograph.map.sidebar");
 		// One frame first: the sidebar learns its place on screen when it is drawn.
 		context.waitTicks(2);
-		int guiWidth = context.computeOnClient(client -> client.getWindow().getGuiScaledWidth());
 		double scale = context.computeOnClient(client -> (double) client.getWindow().getGuiScale());
-		context.getInput().setCursorPos((guiWidth - 90) * scale, 150 * scale);
-		context.getInput().scroll(-30);
-		// Back up past the Command section at the bottom.
-		context.getInput().scroll(3);
-		context.waitTicks(5);
+		TestSidebar.toggle(context, scale, "layer");
+		TestSidebar.toggle(context, scale, "grid");
 		context.takeScreenshot("pantograph-grid-sidebar");
-		// Back to the top: the later steps click the layer rows by position.
-		context.getInput().scroll(30);
-		context.waitTicks(2);
+		// Back to how they were: the later steps click the layer rows by position.
+		TestSidebar.toggle(context, scale, "grid");
+		TestSidebar.toggle(context, scale, "layer");
 		context.clickScreenButton("pantograph.map.sidebar");
 
 		context.runOnClient(client -> Pantograph.config().grid.show = false);
@@ -491,12 +478,6 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 
 	private static void release(ClientGameTestContext context) {
 		context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
-		context.waitTicks(2);
-	}
-
-	private static void click(ClientGameTestContext context, double scale, int x, int y) {
-		context.getInput().setCursorPos(x * scale, y * scale);
-		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTicks(2);
 	}
 

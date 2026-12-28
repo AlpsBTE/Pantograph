@@ -25,8 +25,11 @@ public final class MapLayers {
 	public static final String BASEMAP_AT = "basemap-at-orthofoto";
 	public static final String SWISSTOPO = "swisstopo-swissimage";
 	public static final String GERMANY_PHOTO = "deutschland-orthofoto";
+	public static final String POLAND_PHOTO = "polska-ortofotomapa";
+	public static final String POLAND_PHOTO_DETAILED = "polska-ortofotomapa-wysoka-rozdzielczosc";
 	public static final String BEV_CADASTRE = "bev-kataster";
 	public static final String SWISS_CADASTRE = "geodienste-amtliche-vermessung";
+	public static final String POLISH_CADASTRE = "polska-ewidencja-gruntow";
 	public static final String VIENNA_MAP = "wien-grundkarte";
 	public static final String VORARLBERG = "vorarlberg-orthofoto-2025";
 	public static final String ZURICH_SUMMER_2024 = "zuerich-orthofoto-sommer-2024";
@@ -46,12 +49,16 @@ public final class MapLayers {
 	/** Some of the terms ask for the year the data is from the server. */
 	private static final int YEAR = Year.now().getValue();
 
+	private static final String GUGIK = "Źródło: Główny Urząd Geodezji i Kartografii (geoportal.gov.pl)";
+
 	/** From basemap.at's WMTS capabilities. */
 	private static final GeoBounds AUSTRIA = new GeoBounds(46.358770, 8.782379, 49.037872, 17.5);
 	/** With Liechtenstein. */
 	private static final Outline SWISS_OUTLINE = Outline.load("switzerland-liechtenstein");
 	private static final Outline ZURICH_OUTLINE = Outline.load("zurich");
 	private static final GeoBounds GERMANY = new GeoBounds(47.27, 5.86, 55.06, 15.05);
+
+	private static final Outline POLISH_OUTLINE = Outline.load("poland");
 
 	private static final TileSource BAVARIA = germanState("bavaria",
 			"https://geoservices.bayern.de/od/wms/dop/v1/dop20?LAYERS=by_dop20c" + WMS_PHOTO, 19,
@@ -129,6 +136,12 @@ public final class MapLayers {
 					TileSource.of("https://geodienste.ch/db/avc_0/deu?LAYERS=Bodenbedeckung,Einzelobjekte" + WMS_TILE, 20,
 							"© Amtliche Vermessung Schweiz / FL (geodienste.ch)").withShortAttribution("© AV Schweiz / FL")
 							.withMinZoom(15).withOutline(SWISS_OUTLINE)),
+			// Parcels and buildings of the Polish cadastre, from the counties' servers: where one of them doesn't answer, it is
+			// empty. So it is below zoom 17, and without the buildings below 18.
+			new MapLayer(POLISH_CADASTRE, "Ewidencja gruntów", "geoportal.gov.pl", LayerCategory.MAP, LayerPlace.of("PL"),
+					TileSource.of("https://integracja.gugik.gov.pl/cgi-bin/KrajowaIntegracjaEwidencjiGruntow?LAYERS=dzialki,budynki" + WMS_TILE, 20,
+							"Źródło: GUGiK, Krajowa Integracja Ewidencji Gruntów (geoportal.gov.pl)").withShortAttribution("GUGiK (KIEG)")
+							.withMinZoom(17).withOutline(POLISH_OUTLINE)),
 			// Vienna's city map (Flächen-Mehrzweckkarte), CC BY 4.0. Outside the city it is only roughly coloured in, which
 			// would cover the layers below.
 			new MapLayer(VIENNA_MAP, "Stadtplan Grundkarte", "", LayerCategory.MAP, new LayerPlace(List.of("AT"), "Vienna", false),
@@ -146,6 +159,17 @@ public final class MapLayers {
 							"© swisstopo").withOutline(SWISS_OUTLINE)),
 			// The states' own, as the one of the whole country isn't free.
 			new MapLayer(GERMANY_PHOTO, "Orthofoto", "10–20 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("DE"), GERMAN_STATES),
+			// Always the newest photos there are. Black around the country, and a satellite image up to zoom 11.
+			new MapLayer(POLAND_PHOTO, "Ortofoto", "25 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("PL"),
+					TileSource.of("https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS&VERSION=1.0.0"
+									+ "&REQUEST=GetTile&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=EPSG:3857"
+									+ "&TILEMATRIX=EPSG:3857:{z}&TILECOL={x}&TILEROW={y}", 19, GUGIK)
+							.withShortAttribution("GUGiK").withMinZoom(5).withOutline(POLISH_OUTLINE)),
+			// The sharpest ones instead, even if they are older, and only where there are any. What is empty has the background
+			// colour, which is see-through: by default white, as some roofs are.
+			new MapLayer(POLAND_PHOTO_DETAILED, "Ortofoto", "5–10 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("PL"),
+					TileSource.of("https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/HighResolution?LAYERS=Raster&BGCOLOR=0x010203" + WMS_TILE, 21, GUGIK)
+							.withShortAttribution("GUGiK").withMinZoom(6).withOutline(POLISH_OUTLINE)),
 			// Of states, cantons and cities, where they are better than their country's. The names are short, so that the
 			// sidebar has room for the year.
 			regionalPhoto(VORARLBERG, "Orthofoto 2025", "10 cm", "AT", "Vorarlberg", Outline.load("vorarlberg"),

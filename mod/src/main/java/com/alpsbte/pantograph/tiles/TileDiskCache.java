@@ -31,6 +31,8 @@ public final class TileDiskCache {
 	 * The OSM tile policy asks clients to cache for at least 7 days.
 	 */
 	public static final Duration MIN_TTL = Duration.ofDays(7);
+	/** The same for a tile with nothing on it: some servers send one when they can't reach the data. */
+	static final Duration MIN_TTL_EMPTY = Duration.ofHours(1);
 
 	private static final Pattern MAX_AGE = Pattern.compile("(?:^|[,\\s])max-age\\s*=\\s*\"?(\\d+)\"?", Pattern.CASE_INSENSITIVE);
 
@@ -115,9 +117,9 @@ public final class TileDiskCache {
 
 	/**
 	 * When a response expires: the later of what the server allows (Cache-Control max-age, else
-	 * Expires relative to Date) and {@link #MIN_TTL}.
+	 * Expires relative to Date) and {@link #MIN_TTL}, or {@link #MIN_TTL_EMPTY}.
 	 */
-	public static Instant expiry(HttpHeaders headers, Instant now) {
+	public static Instant expiry(HttpHeaders headers, Instant now, boolean empty) {
 		Duration ttl = Duration.ZERO;
 
 		Optional<String> cacheControl = headers.firstValue("Cache-Control");
@@ -126,7 +128,7 @@ public final class TileDiskCache {
 			try {
 				ttl = Duration.ofSeconds(Long.parseLong(maxAge.group(1)));
 			} catch (NumberFormatException ignored) {
-				// absurdly large: MIN_TTL applies
+				// absurdly large: the least applies
 			}
 		} else {
 			Optional<Instant> expires = headers.firstValue("Expires").flatMap(TileDiskCache::parseHttpDate);
@@ -137,10 +139,8 @@ public final class TileDiskCache {
 			}
 		}
 
-		if (ttl.compareTo(MIN_TTL) < 0) {
-			ttl = MIN_TTL;
-		}
-		return now.plus(ttl);
+		Duration least = empty ? MIN_TTL_EMPTY : MIN_TTL;
+		return now.plus(ttl.compareTo(least) < 0 ? least : ttl);
 	}
 
 	static Optional<Instant> parseHttpDate(String value) {

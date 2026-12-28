@@ -257,7 +257,7 @@ public final class TileDownloader implements AutoCloseable {
 		if (status == 304 && cached.isPresent()) {
 			this.consecutiveFailures.set(0);
 			try {
-				this.cache.refresh(key, TileDiskCache.expiry(response.headers(), now),
+				this.cache.refresh(key, TileDiskCache.expiry(response.headers(), now, false),
 						etag != null ? etag : cached.get().etag(), lastModified != null ? lastModified : cached.get().lastModified());
 			} catch (IOException e) {
 				Pantograph.LOGGER.debug("Could not update cached tile {}", key, e);
@@ -274,8 +274,9 @@ public final class TileDownloader implements AutoCloseable {
 				this.failUnlessCached(key, cached, Failure.UNUSABLE);
 				return;
 			}
+			Instant expiresAt = TileDiskCache.expiry(response.headers(), now, isEmpty(image.getWidth(), image.getHeight(), image::getPixel));
 			try {
-				this.cache.write(key, new TileDiskCache.Entry(body, TileDiskCache.expiry(response.headers(), now), etag, lastModified));
+				this.cache.write(key, new TileDiskCache.Entry(body, expiresAt, etag, lastModified));
 			} catch (IOException e) {
 				Pantograph.LOGGER.debug("Could not cache tile {}", key, e);
 			}
@@ -328,6 +329,18 @@ public final class TileDownloader implements AutoCloseable {
 			for (int x = 0; x < width; x++) {
 				int argb = pixels.argb(x, y);
 				if ((argb >>> 24) != 0xFF || !isNoDataWhite(argb)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/** Whether every pixel is fully transparent. */
+	static boolean isEmpty(int width, int height, PixelReader pixels) {
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				if ((pixels.argb(x, y) >>> 24) != 0) {
 					return false;
 				}
 			}

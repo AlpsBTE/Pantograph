@@ -28,13 +28,13 @@ class TileDiskCacheTest {
 
 	@Test
 	void shortMaxAgeIsRaisedToTheMinimum() {
-		Instant expiry = TileDiskCache.expiry(headers(Map.of("Cache-Control", "max-age=3600, public")), NOW);
+		Instant expiry = TileDiskCache.expiry(headers(Map.of("Cache-Control", "max-age=3600, public")), NOW, false);
 		assertEquals(NOW.plus(TileDiskCache.MIN_TTL), expiry);
 	}
 
 	@Test
 	void longMaxAgeIsKept() {
-		Instant expiry = TileDiskCache.expiry(headers(Map.of("Cache-Control", "public, max-age=2592000")), NOW);
+		Instant expiry = TileDiskCache.expiry(headers(Map.of("Cache-Control", "public, max-age=2592000")), NOW, false);
 		assertEquals(NOW.plus(Duration.ofDays(30)), expiry);
 	}
 
@@ -42,13 +42,20 @@ class TileDiskCacheTest {
 	void expiresIsRelativeToTheServerDate() {
 		Instant expiry = TileDiskCache.expiry(headers(Map.of(
 				"Date", "Thu, 17 Dec 2026 10:00:00 GMT",
-				"Expires", "Thu, 31 Dec 2026 10:00:00 GMT")), NOW);
+				"Expires", "Thu, 31 Dec 2026 10:00:00 GMT")), NOW, false);
 		assertEquals(NOW.plus(Duration.ofDays(14)), expiry);
 	}
 
 	@Test
 	void noHeadersMeansMinimum() {
-		assertEquals(NOW.plus(TileDiskCache.MIN_TTL), TileDiskCache.expiry(headers(Map.of()), NOW));
+		assertEquals(NOW.plus(TileDiskCache.MIN_TTL), TileDiskCache.expiry(headers(Map.of()), NOW, false));
+	}
+
+	/** It may be empty just because the server had a problem. */
+	@Test
+	void emptyTilesAreAskedForAgainSooner() {
+		assertEquals(NOW.plus(TileDiskCache.MIN_TTL_EMPTY), TileDiskCache.expiry(headers(Map.of()), NOW, true));
+		assertEquals(NOW.plus(Duration.ofDays(1)), TileDiskCache.expiry(headers(Map.of("Cache-Control", "max-age=86400")), NOW, true));
 	}
 
 	@Test

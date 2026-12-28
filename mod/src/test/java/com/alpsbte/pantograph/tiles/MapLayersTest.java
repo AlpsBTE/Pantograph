@@ -138,6 +138,23 @@ class MapLayersTest {
 		}
 	}
 
+	/** Around the country the photos are black, and its cadastre is only there up close. */
+	@Test
+	void polandIsCutToTheCountry() {
+		for (String id : List.of(MapLayers.POLAND_PHOTO, MapLayers.POLAND_PHOTO_DETAILED, MapLayers.POLISH_CADASTRE)) {
+			MapLayer layer = DEFAULTS.get(id);
+			assertTrue(covers(layer, new GeoPos(52.2319, 21.0067)), id + ": Warsaw");
+			assertTrue(covers(layer, new GeoPos(51.1493, 15.0060)), id + ": Zgorzelec");
+			assertTrue(covers(layer, new GeoPos(54.6080, 18.8010)), id + ": Hel");
+			assertFalse(covers(layer, new GeoPos(51.1557, 14.9885)), id + ": Görlitz");
+			assertFalse(covers(layer, new GeoPos(54.7100, 20.5100)), id + ": Kaliningrad");
+			assertFalse(source(id).covers(tileAt(16, 54.95, 17.50)), id + ": the sea");
+		}
+		assertTrue(source(MapLayers.POLAND_PHOTO).covers(tileAt(5, 52.2319, 21.0067)));
+		assertFalse(source(MapLayers.POLISH_CADASTRE).covers(tileAt(16, 52.2319, 21.0067)));
+		assertTrue(source(MapLayers.POLISH_CADASTRE).covers(tileAt(17, 52.2319, 21.0067)));
+	}
+
 	/** Some servers count their zooms from a later one. */
 	@Test
 	void laterFirstZoom() {
@@ -249,6 +266,8 @@ class MapLayersTest {
 
 		assertTrue(TileDownloader.hasTransparency(4, 4, (x, y) -> x == 0 ? clear : white));
 		assertFalse(TileDownloader.hasTransparency(4, 4, (x, y) -> glacier));
+		assertTrue(TileDownloader.isEmpty(4, 4, (x, y) -> clear));
+		assertFalse(TileDownloader.isEmpty(4, 4, (x, y) -> x == 3 && y == 3 ? glacier : clear));
 	}
 
 	@Test

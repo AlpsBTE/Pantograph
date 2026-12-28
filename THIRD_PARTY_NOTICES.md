@@ -79,6 +79,9 @@ screen always shows the credit of every source on screen.
 - **swisstopo national maps (Landeskarten) and SWISSIMAGE**: © Data: swisstopo, free geodata of the Swiss
   Confederation (no registration; desktop applications count as fair use), subject to the
   [terms of use](https://www.geo.admin.ch/en/general-terms-of-use-fsdi).
+- **Ortofoto and Ewidencja gruntów of Poland**: Główny Urząd Geodezji i Kartografii (GUGiK), the cadastre with the
+  data of the counties. Free to use if the source is named, subject to the
+  [terms of geoportal.gov.pl](https://www.geoportal.gov.pl/pl/o-geoportalu/regulamin/).
 - **BEV Kataster (land use)**: © BEV, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Amtliche Vermessung (geodienste.ch)**: © Amtliche Vermessung Schweiz / FL, subject to the
   [terms of geodienste.ch](https://geodienste.ch/terms-of-use) (desktop applications count as fair use) and to those of
@@ -96,10 +99,13 @@ screen always shows the credit of every source on screen.
 - **Orthofoto of the city of Bern**: © Geoinformation Stadt Bern, subject to the
   [terms of opendata.swiss](https://opendata.swiss/terms-of-use#terms_open) (open use).
 
-## Outline of Switzerland and Liechtenstein
+## Outlines of countries
 
-The mod jar contains a simplified outline of both countries, made from swissBOUNDARIES3D (© swisstopo, same terms as
-above). SWISSIMAGE and the Amtliche Vermessung are cut to it.
+The mod jar contains simplified outlines that the countries' layers are cut to:
+
+- Switzerland and Liechtenstein, made from swissBOUNDARIES3D (© swisstopo, same terms as above).
+- Poland, made from the Państwowy Rejestr Granic (GUGiK, same terms as above). It is moved outwards a little, as the photos
+  go further.
 
 ## Outlines of states, cantons and cities
 

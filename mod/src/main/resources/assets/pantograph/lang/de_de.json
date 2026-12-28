@@ -34,7 +34,6 @@
 	"pantograph.layers.worldwide": "Weltweit",
 	"pantograph.layers.custom": "Eigene",
 	"pantograph.layers.here": "Hier",
-	"pantograph.layers.elsewhere": "Anderswo: %s",
 	"pantograph.layers.none_here": "Hier gibt es noch keine eigenen Ebenen",
 	"pantograph.layers.nothing_here": "Zeigt hier nichts",
 	"pantograph.sidebar.minimap": "Minikarte",

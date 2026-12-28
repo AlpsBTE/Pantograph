@@ -18,7 +18,7 @@ record TestNames(JsonObject texts, Locale language) implements LayerNames {
 	}
 
 	@Override
-	public String text(String key, Object... args) {
-		return String.format(this.texts.get("pantograph.layers." + key).getAsString(), args);
+	public String text(String key) {
+		return this.texts.get("pantograph.layers." + key).getAsString();
 	}
 }

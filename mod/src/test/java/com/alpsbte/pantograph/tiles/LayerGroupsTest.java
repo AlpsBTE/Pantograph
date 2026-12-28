@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import com.alpsbte.pantograph.projection.GeoPos;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
@@ -15,9 +16,13 @@ class LayerGroupsTest {
 	private static final GeoPos MUNICH = new GeoPos(48.137, 11.575);
 	private static final GeoPos TOKYO = new GeoPos(35.68, 139.76);
 
-	/** The built-in ones and some of Germany's. */
-	private static final List<MapLayer> LAYERS = new ArrayList<>(MapLayers.BUILT_IN);
+	/** Some of the built-in ones, so that a new one doesn't change what is expected here, and the test's own. */
+	private static final List<MapLayer> LAYERS = new ArrayList<>(MapLayers.BUILT_IN.stream().filter(layer -> Set.of(MapLayers.OSM,
+			MapLayers.BASEMAP_AT_MAP, MapLayers.SWISSTOPO_MAP, MapLayers.BEV_CADASTRE, MapLayers.SWISS_CADASTRE, MapLayers.VIENNA_MAP,
+			MapLayers.BASEMAP_AT, MapLayers.SWISSTOPO, MapLayers.VORARLBERG, MapLayers.ZURICH_SUMMER_2024, MapLayers.ZURICH_SUMMER_2026,
+			MapLayers.BERN, MapLayers.SENTINEL_2).contains(layer.id())).toList());
 
+	// A country with several states, and a custom layer.
 	static {
 		LAYERS.add(layer("de", LayerCategory.MAP, LayerPlace.of("DE"), null));
 		LAYERS.add(layer("bavaria", LayerCategory.ORTHOPHOTO, new LayerPlace(List.of("DE"), "Bavaria", false), new GeoBounds(47.27, 8.98, 50.56, 13.84)));
@@ -48,11 +53,11 @@ class LayerGroupsTest {
 	@Test
 	void whatIsHereComesFirst() {
 		assertEquals("""
-				Austria (Here): wien-grundkarte, basemap-at-map, bev-kataster, basemap-at-orthofoto
+				Austria (Here): wien-grundkarte, basemap-at-map, bev-kataster, basemap-at-orthofoto, vorarlberg-orthofoto-2025
 				Custom: mine
 				Worldwide: osm, sentinel-2-cloudless
 				Germany: 3
-				Switzerland: 3
+				Switzerland: 6
 				Liechtenstein: 3""", show(LayerGroups.around(VIENNA, LAYERS, List.of())));
 	}
 
@@ -60,26 +65,33 @@ class LayerGroupsTest {
 	@Test
 	void nearABorder() {
 		assertEquals("""
-				Austria (Here): basemap-at-map, bev-kataster, basemap-at-orthofoto
+				Austria (Here): vorarlberg-orthofoto-2025, basemap-at-map, bev-kataster, basemap-at-orthofoto, wien-grundkarte
 				Liechtenstein (3 km): swisstopo-map, geodienste-amtliche-vermessung, swisstopo-swissimage
-				Switzerland (6 km): swisstopo-map, geodienste-amtliche-vermessung, swisstopo-swissimage
+				Switzerland (6 km): swisstopo-map, geodienste-amtliche-vermessung, swisstopo-swissimage, zuerich-orthofoto-sommer-2024, zuerich-orthofoto-sommer-2026, stadt-bern-orthofoto-2026
 				Custom: mine
 				Worldwide: osm, sentinel-2-cloudless
-				Elsewhere in Austria: 1
 				Germany: 3""", show(LayerGroups.around(FELDKIRCH, LAYERS, List.of())));
 	}
 
-	/** The state's own layers before the country's, and the other states' out of the way. */
+	/** The state's own layers before the country's, and the other states' last. */
 	@Test
 	void partsOfACountry() {
 		assertEquals("""
-				Germany (Here): bavaria, de
+				Germany (Here): bavaria, de, berlin
 				Custom: mine
 				Worldwide: osm, sentinel-2-cloudless
-				Elsewhere in Germany: 1
-				Austria: 4
-				Switzerland: 3
+				Austria: 5
+				Switzerland: 6
 				Liechtenstein: 3""", show(LayerGroups.around(MUNICH, LAYERS, List.of())));
+	}
+
+	/** Those of the canton first; all of them are found by its name. */
+	@Test
+	void severalOfACanton() {
+		String zurich = "zuerich-orthofoto-sommer-2024, zuerich-orthofoto-sommer-2026";
+		assertEquals("Switzerland (Here): " + zurich + ", swisstopo-map, geodienste-amtliche-vermessung, swisstopo-swissimage, stadt-bern-orthofoto-2026",
+				show(LayerGroups.around(new GeoPos(47.42, 8.55), LAYERS, List.of())).lines().findFirst().orElseThrow());
+		assertEquals("Switzerland: " + zurich, find(VIENNA, "zürich", null));
 	}
 
 	@Test
@@ -91,7 +103,7 @@ class LayerGroupsTest {
 	@Test
 	void favoritesAreAtTheTopToo() {
 		String shown = show(LayerGroups.around(VIENNA, LAYERS, List.of("berlin", MapLayers.BASEMAP_AT)));
-		assertEquals("Favorites: basemap-at-orthofoto, berlin\nAustria (Here): wien-grundkarte, basemap-at-map, bev-kataster, basemap-at-orthofoto",
+		assertEquals("Favorites: basemap-at-orthofoto, berlin\nAustria (Here): wien-grundkarte, basemap-at-map, bev-kataster, basemap-at-orthofoto, vorarlberg-orthofoto-2025",
 				shown.lines().limit(2).collect(Collectors.joining("\n")));
 	}
 

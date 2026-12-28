@@ -9,8 +9,8 @@ public interface LayerNames {
 
 	LayerNames GAME = new LayerNames() {
 		@Override
-		public String text(String key, Object... args) {
-			return Component.translatable("pantograph.layers." + key, args).getString();
+		public String text(String key) {
+			return Component.translatable("pantograph.layers." + key).getString();
 		}
 
 		@Override
@@ -22,7 +22,7 @@ public interface LayerNames {
 	};
 
 	/** One of the texts about layers. */
-	String text(String key, Object... args);
+	String text(String key);
 
 	Locale language();
 

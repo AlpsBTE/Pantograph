@@ -70,13 +70,13 @@ public final class BrowserBridgeGameTest implements FabricClientGameTest {
 				GeoPos target = FakeTpll.lastTarget;
 				expect(Math.abs(target.lat() - VIENNA.lat()) < 1e-6 && Math.abs(target.lon() - VIENNA.lon()) < 1e-6,
 						"/tpll got the spot: " + target, teleported);
-				expect(lastInChatHistory(context).equals("/tpll 48.2082000 16.3738000"), "teleport in the chat history", teleported);
+				expect(CommandsGameTest.chatHistory(context).getLast().equals("/tpll 48.2082000 16.3738000"), "teleport in the chat history", teleported);
 
 				Reply refused = this.call(context, this.post("/v1/actions/pos2", "{\"lat\":48.2082,\"lon\":16.3738}"));
 				expect(refused.status() == 200 && !refused.json().get("ok").getAsBoolean(), "pos2 refused without the plugin", refused);
 
 				this.streetView(context);
-				expect(lastInChatHistory(context).equals("/tpll 48.2082000 16.3738000"), "Street View's teleports not in the chat history", null);
+				expect(CommandsGameTest.chatHistory(context).getLast().equals("/tpll 48.2082000 16.3738000"), "Street View's teleports not in the chat history", null);
 
 				// Bad requests.
 				expect(this.call(context, this.get("/v1/actions?lat=north&lon=16")).status() == 400, "bad coordinates", null);
@@ -93,10 +93,6 @@ public final class BrowserBridgeGameTest implements FabricClientGameTest {
 				BrowserBridge.configure(Pantograph.config().browser);
 			});
 		}
-	}
-
-	private static String lastInChatHistory(ClientGameTestContext context) {
-		return context.computeOnClient(client -> String.valueOf(client.gui.hud.getChat().getRecentChat().peekLast()));
 	}
 
 	/**

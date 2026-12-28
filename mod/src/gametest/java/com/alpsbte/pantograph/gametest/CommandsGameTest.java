@@ -239,7 +239,7 @@ public final class CommandsGameTest implements FabricClientGameTest {
 	}
 
 	/** What arrow up in chat goes through, the latest last. */
-	private static List<String> chatHistory(ClientGameTestContext context) {
+	static List<String> chatHistory(ClientGameTestContext context) {
 		return context.computeOnClient(client -> List.copyOf(client.gui.hud.getChat().getRecentChat()));
 	}
 

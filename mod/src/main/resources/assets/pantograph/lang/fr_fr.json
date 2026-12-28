@@ -34,7 +34,6 @@
 	"pantograph.layers.worldwide": "Monde entier",
 	"pantograph.layers.custom": "Personnalisés",
 	"pantograph.layers.here": "Ici",
-	"pantograph.layers.elsewhere": "Ailleurs : %s",
 	"pantograph.layers.none_here": "Pas encore de calque pour ce lieu",
 	"pantograph.layers.nothing_here": "N'affiche rien ici",
 	"pantograph.sidebar.minimap": "Mini-carte",

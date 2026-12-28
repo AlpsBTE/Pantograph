@@ -13,6 +13,7 @@ import com.alpsbte.pantograph.server.Selections;
 import com.alpsbte.pantograph.server.ServerChannel;
 import com.alpsbte.pantograph.tiles.MapLayers;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.awt.Font;
@@ -23,6 +24,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -264,10 +266,13 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		JsonObject first = near.getAsJsonArray("groups").get(0).getAsJsonObject();
 		JsonObject second = near.getAsJsonArray("groups").get(1).getAsJsonObject();
 		JsonObject third = near.getAsJsonArray("groups").get(2).getAsJsonObject();
+		List<JsonElement> shared = second.getAsJsonArray("layers").asList();
+		List<JsonElement> swiss = third.getAsJsonArray("layers").asList();
 		expect(first.get("title").getAsString().equals("Austria") && first.get("here").getAsBoolean()
 				&& second.get("title").getAsString().equals("Liechtenstein") && !second.get("folded").getAsBoolean()
-				// With the layers it shares with Liechtenstein.
-				&& third.get("title").getAsString().equals("Switzerland") && third.getAsJsonArray("layers").equals(second.getAsJsonArray("layers")),
+				// With the layers it shares with Liechtenstein first, then those of its cantons further away.
+				&& third.get("title").getAsString().equals("Switzerland")
+				&& swiss.size() > shared.size() && swiss.subList(0, shared.size()).equals(shared),
 				"the places near: " + near, null);
 		expect(near.getAsJsonArray("covering").toString().contains("basemap-at-orthofoto") && !near.getAsJsonArray("showing").toString().contains("swisstopo"),
 				"what has imagery there: " + near, null);

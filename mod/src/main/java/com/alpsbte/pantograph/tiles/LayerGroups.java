@@ -18,19 +18,17 @@ public final class LayerGroups {
 
 	public enum Kind {
 		FAVORITES,
-		/** A country's layers that have imagery here. The one the place is in comes first, even without any. */
+		/** A country's layers, those that have imagery here first. The one the place is in comes first, even without any. */
 		NEAR,
 		/** Custom layers that don't say where they are. */
 		CUSTOM,
 		WORLDWIDE,
-		/** Layers of other parts of a country that is near. */
-		ELSEWHERE,
-		/** All of a country that isn't near. */
+		/** A country that isn't near. */
 		COUNTRY;
 
 		/** Whether it is only listed by its title until it is opened. */
 		public boolean folded() {
-			return this == ELSEWHERE || this == COUNTRY;
+			return this == COUNTRY;
 		}
 	}
 
@@ -54,7 +52,6 @@ public final class LayerGroups {
 				case FAVORITES -> names.text("favorites");
 				case CUSTOM -> names.text("custom");
 				case WORLDWIDE -> names.text("worldwide");
-				case ELSEWHERE -> names.text("elsewhere", names.country(this.country));
 				case NEAR, COUNTRY -> names.country(this.country);
 			};
 		}
@@ -100,14 +97,14 @@ public final class LayerGroups {
 				.thenComparing(Comparator.naturalOrder())).toList()) {
 			double distance = distances.get(country);
 			List<MapLayer> all = byCountry.getOrDefault(country, List.of());
-			List<MapLayer> near = distance > NEAR ? List.of() : all.stream().filter(layer -> layer.isWithin(center, NEAR))
-					// The city's or state's own first, they are usually better.
-					.sorted(Comparator.comparing(layer -> layer.place().area() == null)).toList();
-			boolean isNear = !near.isEmpty() || country.equals(here);
-			if (isNear) {
-				groups.add(new Group(Kind.NEAR, country, distance, near));
+			List<MapLayer> near = distance > NEAR ? List.of() : all.stream().filter(layer -> layer.isWithin(center, NEAR)).toList();
+			if (near.isEmpty() && !country.equals(here)) {
+				add(later, Kind.COUNTRY, country, distance, all);
+				continue;
 			}
-			add(later, isNear ? Kind.ELSEWHERE : Kind.COUNTRY, country, distance, all.stream().filter(layer -> !near.contains(layer)).toList());
+			// The city's or state's own first, they are usually better; then all of the country, then its other parts.
+			groups.add(new Group(Kind.NEAR, country, distance, all.stream()
+					.sorted(Comparator.comparing((MapLayer layer) -> !near.contains(layer)).thenComparing(layer -> layer.place().area() == null)).toList()));
 		}
 		add(groups, Kind.CUSTOM, null, 0, layers.stream().filter(layer -> layer.place().equals(LayerPlace.UNKNOWN)).toList());
 		add(groups, Kind.WORLDWIDE, null, 0, layers.stream().filter(layer -> layer.place().worldwide()).toList());

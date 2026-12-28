@@ -8,6 +8,7 @@ import com.alpsbte.pantograph.map.ExternalMap;
 import com.alpsbte.pantograph.map.MapActions;
 import com.alpsbte.pantograph.map.MapScreen;
 import com.alpsbte.pantograph.projection.GeoPos;
+import com.alpsbte.pantograph.tiles.LayerCategory;
 import com.alpsbte.pantograph.tiles.MapLayers;
 import com.alpsbte.pantograph.tiles.TileKey;
 import com.alpsbte.pantograph.tiles.TileTextures;
@@ -243,7 +244,7 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * The layer section and the menu that adds layers: both national orthophotos on the map at once, then reordering, hiding
+	 * The layer section and the menu that adds layers: two national orthophotos on the map at once, then reordering, hiding
 	 * and removing layers with the mouse. Starts and ends with the sidebar open; only OpenStreetMap is on the map before.
 	 */
 	private void checkLayers(ClientGameTestContext context, TestSingleplayerContext singleplayer, double scale, int rowX) {
@@ -258,7 +259,7 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 		context.takeScreenshot("pantograph-add-layer");
 		int[] panel = context.computeOnClient(client -> ((MapScreen) client.gui.screen()).layerPanel().bounds());
 		click(context, scale, panel[0] + 60, panel[1] + 5 + 8);
-		context.getInput().typeChars("orthophoto austria");
+		context.getInput().typeChars("basemap orthophoto");
 		context.waitTicks(2);
 		context.takeScreenshot("pantograph-add-layer-search");
 		context.getInput().pressKey(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RETURN));
@@ -277,10 +278,12 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 		int starX = panel[0] + panel[2] - 24;
 		int listTop = panel[1] + 5 + 16 + 4 + 14 + 5;
 		clickCategory(context, scale, panel, 2);
-		// Austria's is here in Vienna; Switzerland's is folded below it.
-		click(context, scale, listX, listTop + 15 + 24 + 7);
+		// All of Austria's are listed, as this is Vienna; Switzerland's are folded below them.
+		int swissTop = listTop + 15 + 24 * (int) MapLayers.BUILT_IN.stream()
+				.filter(layer -> layer.category() == LayerCategory.ORTHOPHOTO && layer.place().countries().contains("AT")).count();
+		click(context, scale, listX, swissTop + 7);
 		context.takeScreenshot("pantograph-add-layer-category");
-		click(context, scale, listX, listTop + 15 + 24 + 15 + 12);
+		click(context, scale, listX, swissTop + 15 + 12);
 		TestLayers.expect(context, MapLayers.SWISSTOPO, MapLayers.BASEMAP_AT, MapLayers.OSM);
 		clickCategory(context, scale, panel, 3);
 		click(context, scale, listX, listTop + 15 + 12);
@@ -444,8 +447,8 @@ public final class MapScreenGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * Austria's orthophoto at the deepest zoom, in the countryside: basemap.at has zoom 20 only in Vienna and
-	 * answers 404 elsewhere, so zoom 19 has to stand in, scaled up, instead of the satellite image below.
+	 * Austria's orthophoto at the deepest zoom, in the countryside: basemap.at has no zoom 20 there and answers 404,
+	 * so zoom 19 has to stand in, scaled up, instead of the satellite image below.
 	 */
 	private void checkOrthophotoMaxZoom(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
 		GeoPos countryside = new GeoPos(47.5, 14.5);

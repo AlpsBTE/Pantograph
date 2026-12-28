@@ -153,7 +153,7 @@ public final class MapView {
 	/** Metres per screen pixel at the center of the view. */
 	public double metersPerPixel() {
 		double lat = Math.toRadians(Mercator.latitudeOf(this.centerY));
-		return Math.cos(lat) * 2 * Math.PI * 6378137 / this.worldSize();
+		return Math.cos(lat) * Mercator.WORLD_METRES / this.worldSize();
 	}
 
 	private static double wrap(double x) {

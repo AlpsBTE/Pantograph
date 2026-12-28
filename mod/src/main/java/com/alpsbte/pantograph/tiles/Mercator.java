@@ -4,6 +4,8 @@ package com.alpsbte.pantograph.tiles;
 public final class Mercator {
 
 	public static final double MAX_LATITUDE = 85.0511287798066;
+	/** The width of the world in EPSG:3857, in its metres. */
+	public static final double WORLD_METRES = 2 * Math.PI * 6_378_137;
 
 	private Mercator() {}
 

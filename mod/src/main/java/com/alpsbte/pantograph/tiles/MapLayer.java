@@ -38,7 +38,9 @@ public record MapLayer(String id, String name, String description, LayerCategory
 
 	/** Whether the layer has imagery no further from a place than a distance in km. */
 	public boolean isWithin(GeoPos pos, double km) {
-		return this.limitsDistance(pos) <= km && this.inCountries(code -> Countries.isWithin(code, pos, km));
+		return (this.bounds == null || this.bounds.distance(pos) <= km)
+				&& (this.source.outline() == null || this.source.outline().isWithin(pos, km))
+				&& this.inCountries(code -> Countries.isWithin(code, pos, km));
 	}
 
 	/** How far a place is from the layer's bounds and outline, in km; 0 inside, or if it has none. */

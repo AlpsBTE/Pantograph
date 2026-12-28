@@ -61,6 +61,28 @@ class MapLayersTest {
 		assertFalse(vienna.covers(tileAt(16, 48.1400, 16.4750)), "Schwechat");
 	}
 
+	/** Around their area they may be white or black, and from far away everywhere. */
+	@Test
+	void regionalPhotosAreCutToTheirArea() {
+		assertRegional(MapLayers.VORARLBERG, new GeoPos(47.503, 9.747), new GeoPos(47.166, 9.510));
+		for (String zurich : List.of(MapLayers.ZURICH_SUMMER_2024, MapLayers.ZURICH_WINTER_2021, MapLayers.ZURICH_SUMMER_2026)) {
+			assertRegional(zurich, new GeoPos(47.3717, 8.5423), new GeoPos(47.0505, 8.3064));
+			assertFalse(DEFAULTS.get(zurich).covers(new GeoPos(47.2152, 8.7383)), "the lake near Rapperswil, where there are no photos");
+		}
+		assertRegional(MapLayers.BASEL, new GeoPos(47.5565, 7.5925), new GeoPos(47.4846, 7.7345));
+		assertRegional(MapLayers.LUCERNE, new GeoPos(47.0505, 8.3064), new GeoPos(47.1662, 8.5155));
+		assertRegional(MapLayers.BERN, new GeoPos(46.9480, 7.4474), new GeoPos(46.7580, 7.6280));
+	}
+
+	private static void assertRegional(String id, GeoPos inside, GeoPos outside) {
+		MapLayer layer = DEFAULTS.get(id);
+		assertTrue(layer.covers(inside), id);
+		assertTrue(layer.covers(TileKey.at(inside, 9)), id);
+		assertFalse(layer.covers(TileKey.at(inside, 8)), id);
+		assertFalse(layer.covers(outside), id);
+		assertFalse(layer.covers(TileKey.at(outside, 16)), id);
+	}
+
 	private static TileKey tileAt(int zoom, double lat, double lon) {
 		return TileKey.at(new GeoPos(lat, lon), zoom);
 	}

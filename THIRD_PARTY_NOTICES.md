@@ -71,16 +71,30 @@ screen always shows the credit of every source on screen.
   each canton and Liechtenstein.
 - **Stadtplan Grundkarte of Vienna**: Datenquelle: Stadt Wien – data.wien.gv.at, subject to the city's
   [open data terms](https://digitales.wien.gv.at/ogd-nutzungsbedingungen/) (CC BY 4.0).
+- **Orthofoto of Vorarlberg**: Datenquelle: Land Vorarlberg – data.vorarlberg.gv.at, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Orthofotos of the canton of Zurich**: © Geographisches Informationssystem des Kantons Zürich (GIS-ZH), subject to
+  its [terms of use](https://geo.zh.ch/terms-of-use).
+- **Orthofoto of Basel-Stadt**: Quelle: Geodaten Kanton Basel-Stadt, subject to the canton's
+  [terms of use](https://www.bs.ch/bvd/grundbuch-und-vermessungsamt/geo/anwendungen/agb) (CC BY 4.0).
+- **Orthofoto of the canton of Lucerne**: © Kanton Luzern, subject to the canton's
+  [terms of use](https://geoportal.lu.ch/nutzungsbedingungen) ("open-by").
+- **Orthofoto of the city of Bern**: © Geoinformation Stadt Bern, subject to the
+  [terms of opendata.swiss](https://opendata.swiss/terms-of-use#terms_open) (open use).
 
 ## Outline of Switzerland and Liechtenstein
 
 The mod jar contains a simplified outline of both countries, made from swissBOUNDARIES3D (© swisstopo, same terms as
 above). SWISSIMAGE and the Amtliche Vermessung are cut to it.
 
-## Outline of Vienna
+## Outlines of states, cantons and cities
 
-The mod jar contains a simplified outline of the city, made from the Verwaltungsgrenzen (VGD) of 1 October 2026 (© BEV,
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The city's Stadtplan Grundkarte is cut to it.
+The mod jar contains simplified outlines that the regional layers are cut to:
+
+- Vienna and Vorarlberg, made from the Verwaltungsgrenzen (VGD) of 1 October 2026 (© BEV,
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+- The cantons of Zurich (without a part of the lake that has no photos), Basel-Stadt and Lucerne, and the city of
+  Bern, made from swissBOUNDARIES3D (© swisstopo, same terms as above).
 
 ## Country borders
 

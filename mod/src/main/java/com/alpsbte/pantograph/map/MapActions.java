@@ -22,8 +22,8 @@ import net.minecraft.network.chat.Component;
 
 /**
  * The actions for a spot on the map: teleporting there, setting a WorldEdit selection corner there and opening it
- * in a map site. Shared by the map's right-click menu and the browser extension, so both offer the same and explain
- * the same when they can't. Render thread only.
+ * in a map site. Shared by everything that offers them, so that all do the same and explain the same when they
+ * can't. Render thread only.
  */
 public final class MapActions {
 

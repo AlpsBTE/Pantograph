@@ -141,7 +141,7 @@ export class TileStore {
 		if (!request) {
 			return {slot: this.#loaded(tiles, own)};
 		}
-		for (let levels = 0; levels <= Math.min(own.z, MAX_STAND_IN_LEVELS); levels++) {
+		for (let levels = 0; levels <= Math.min(own.z - tiles.layer.minZoom, MAX_STAND_IN_LEVELS); levels++) {
 			const slot = tiles.get(ancestor(own, levels));
 			if (slot.state === 'loaded') {
 				return {slot};

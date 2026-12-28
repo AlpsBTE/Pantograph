@@ -13,8 +13,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class Outline {
 
 	private static final int MAX_REMEMBERED = 4096;
-	/** Around the equator, in km: the width of the Web Mercator square there. */
-	private static final double EQUATOR = 40_075;
 
 	/** Makes a pixel of a tile see-through. */
 	@FunctionalInterface
@@ -110,7 +108,7 @@ public final class Outline {
 			return 0;
 		}
 		// The size of a kilometre in the projection depends on the latitude.
-		double scale = EQUATOR * Math.cos(Math.toRadians(pos.lat()));
+		double scale = Mercator.WORLD_METRES / 1000 * Math.cos(Math.toRadians(pos.lat()));
 		double best = within / scale * (within / scale);
 		// Also around the back of the world.
 		for (int turn = -1; turn <= 1; turn++) {

@@ -65,11 +65,6 @@ public final class LayerGroups {
 		private List<String> countriesOf(MapLayer layer) {
 			return this.country == null ? layer.place().countries() : List.of(this.country);
 		}
-
-		/** Tells it from the others. */
-		public String key() {
-			return this.kind + (this.country == null ? "" : " " + this.country);
-		}
 	}
 
 	private LayerGroups() {}

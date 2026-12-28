@@ -59,11 +59,7 @@ public record TileSource(String urlTemplate, int maxZoom, String attribution, bo
 	}
 
 	public URI uri(TileKey key) {
-		return uri(this.urlTemplate, key);
-	}
-
-	private static URI uri(String urlTemplate, TileKey key) {
-		return URI.create(urlTemplate
+		return URI.create(this.urlTemplate
 				.replace("{z}", Integer.toString(key.z()))
 				.replace("{x}", Integer.toString(key.x()))
 				.replace("{y}", Integer.toString(key.y()))
@@ -78,16 +74,11 @@ public record TileSource(String urlTemplate, int maxZoom, String attribution, bo
 		return String.format(Locale.ROOT, "%.3f,%.3f,%.3f,%.3f", west, north - size, west + size, north);
 	}
 
-	/** Folder-name safe identifier, derived from the URL. */
+	/** Folder-name safe identifier: host name plus a short hash of the template, e.g. {@code tile.openstreetmap.org-3f2a9c1b}. */
 	public String id() {
-		return idFor(this.urlTemplate);
-	}
-
-	/** Host name plus a short hash of the template, e.g. {@code tile.openstreetmap.org-3f2a9c1b}. */
-	static String idFor(String urlTemplate) {
 		String host;
 		try {
-			host = uri(urlTemplate, new TileKey(0, 0, 0)).getHost();
+			host = this.uri(new TileKey(0, 0, 0)).getHost();
 		} catch (IllegalArgumentException e) {
 			host = null;
 		}
@@ -96,7 +87,7 @@ public record TileSource(String urlTemplate, int maxZoom, String attribution, bo
 		}
 		String safeHost = host.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
 		try {
-			byte[] hash = MessageDigest.getInstance("SHA-256").digest(urlTemplate.getBytes(StandardCharsets.UTF_8));
+			byte[] hash = MessageDigest.getInstance("SHA-256").digest(this.urlTemplate.getBytes(StandardCharsets.UTF_8));
 			return safeHost + "-" + HexFormat.of().formatHex(hash, 0, 4);
 		} catch (NoSuchAlgorithmException e) {
 			throw new IllegalStateException(e);

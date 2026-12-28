@@ -298,7 +298,6 @@ final class WebMap {
 		JsonArray groups = new JsonArray();
 		for (LayerGroups.Group group : LayerGroups.around(place, layers.all(), layers.favorites())) {
 			JsonObject entry = new JsonObject();
-			entry.addProperty("key", group.key());
 			entry.addProperty("title", group.title(LayerNames.GAME));
 			entry.addProperty("away", group.away(LayerNames.GAME));
 			entry.addProperty("here", group.isHere());

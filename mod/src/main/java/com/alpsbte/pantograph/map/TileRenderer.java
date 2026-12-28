@@ -120,7 +120,7 @@ public final class TileRenderer {
 		if (!request) {
 			return loadedPiece(tiles, own, false);
 		}
-		for (int levels = 0; levels <= Math.min(own.z(), MAX_STAND_IN_LEVELS); levels++) {
+		for (int levels = 0; levels <= Math.min(own.z() - layer.source().minZoom(), MAX_STAND_IN_LEVELS); levels++) {
 			TileKey tile = own.ancestor(levels);
 			GpuTextureView texture = tiles.get(tile);
 			if (texture != null) {

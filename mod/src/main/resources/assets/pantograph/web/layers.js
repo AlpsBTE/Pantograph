@@ -38,7 +38,7 @@ export class Layers {
 	/** The place that was asked for, and the one the pictures are of. */
 	asked = null;
 	place = null;
-	/** Keys of the folded groups that were opened. */
+	/** Countries of the folded groups that were opened. */
 	unfolded = new Set();
 	/** The pictures' tiles by layer and tile: promises of an image, or of null. */
 	pictures = new Map();
@@ -233,7 +233,7 @@ export class Layers {
 		}
 		const {state, image} = await this.pictures.get(id);
 		if (!image) {
-			return state === 'notFound' && levels > 0 && z > 0 ? this.#tile(layer, z - 1, levels - 1) : null;
+			return state === 'notFound' && levels > 0 && z > layer.minZoom ? this.#tile(layer, z - 1, levels - 1) : null;
 		}
 		const start = part => Math.max(0, Math.min(TILE_SIZE - PICTURE_PIXELS, part * TILE_SIZE - PICTURE_PIXELS / 2));
 		return {image, left: start(x - key.x), top: start(y - key.y)};
@@ -426,7 +426,7 @@ export class Layers {
 		const searching = this.search.value.trim() !== '';
 		const rows = this.#matching().flatMap(group => {
 			const folds = group.folded && !searching;
-			const open = !folds || this.unfolded.has(group.key);
+			const open = !folds || this.unfolded.has(group.country);
 			return [
 				this.#groupTitle(group, folds, open),
 				...group.layers.length === 0 ? [el('div', {className: 'dim nothing'}, this.text('layers.none_here'))] : [],
@@ -440,14 +440,14 @@ export class Layers {
 		this.#highlight();
 	}
 
-	#groupTitle({key, title, away, here, layers}, folds, open) {
+	#groupTitle({country, title, away, here, layers}, folds, open) {
 		const note = el('span', {className: here ? 'note here' : 'note'}, folds ? layers.length : away);
 		if (!folds) {
 			return el('div', {className: 'group'}, title, note);
 		}
 		const button = el('div', {className: 'group fold', onclick: () => {
-			if (!this.unfolded.delete(key)) {
-				this.unfolded.add(key);
+			if (!this.unfolded.delete(country)) {
+				this.unfolded.add(country);
 			}
 			this.#showFound();
 		}}, title, note);

@@ -78,12 +78,16 @@ class TileDiskCacheTest {
 
 	@Test
 	void sourceIdIsStableAndSafe() {
-		String id = TileSource.idFor("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
+		String id = sourceId("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
 		assertTrue(id.matches("tile\\.openstreetmap\\.org-[0-9a-f]{8}"), id);
-		assertEquals(id, TileSource.idFor("https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
-		assertNotEquals(id, TileSource.idFor("https://tile.openstreetmap.org/{z}/{x}/{y}@2x.png"));
-		String wms = TileSource.idFor("https://data.bev.gv.at/geoserver/wms?BBOX={bbox}");
+		assertEquals(id, sourceId("https://tile.openstreetmap.org/{z}/{x}/{y}.png"));
+		assertNotEquals(id, sourceId("https://tile.openstreetmap.org/{z}/{x}/{y}@2x.png"));
+		String wms = sourceId("https://data.bev.gv.at/geoserver/wms?BBOX={bbox}");
 		assertTrue(wms.matches("data\\.bev\\.gv\\.at-[0-9a-f]{8}"), wms);
+	}
+
+	private static String sourceId(String urlTemplate) {
+		return TileSource.of(urlTemplate, 19, "").id();
 	}
 
 	@Test

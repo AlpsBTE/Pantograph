@@ -50,7 +50,7 @@ public final class LayerPanel {
 	private boolean open = false;
 	/** The only one listed, or null for all. */
 	private LayerCategory category = null;
-	/** Keys of the folded groups that were opened. */
+	/** Countries of the folded groups that were opened. */
 	private final Set<String> unfolded = new HashSet<>();
 	/** What the rows in the list were made from. */
 	private List<Object> listed = null;
@@ -136,7 +136,7 @@ public final class LayerPanel {
 		List<Object> listed = Arrays.asList(groups, search, this.category, Set.copyOf(this.unfolded), Pantograph.layerStack().entries());
 		if (!listed.equals(this.listed)) {
 			this.listed = listed;
-			String here = groups.stream().filter(LayerGroups.Group::isHere).map(LayerGroups.Group::key).findFirst().orElse("");
+			String here = groups.stream().filter(LayerGroups.Group::isHere).map(LayerGroups.Group::country).findFirst().orElse("");
 			this.list.setRows(this.rows(LayerGroups.find(groups, search, this.category, LayerNames.GAME)), Arrays.asList(search, this.category, here));
 		}
 	}
@@ -175,11 +175,11 @@ public final class LayerPanel {
 		for (LayerGroups.Group group : groups) {
 			Component title = Component.literal(group.title(LayerNames.GAME));
 			boolean folds = group.kind().folded() && this.search.getValue().isBlank();
-			boolean open = !folds || this.unfolded.contains(group.key());
+			boolean open = !folds || this.unfolded.contains(group.country());
 			if (folds) {
 				rows.add(ItemList.Row.section(title, Component.literal(Integer.toString(group.layers().size())), Ui.TEXT_DISABLED, open, () -> {
-					if (!this.unfolded.remove(group.key())) {
-						this.unfolded.add(group.key());
+					if (!this.unfolded.remove(group.country())) {
+						this.unfolded.add(group.country());
 					}
 				}));
 			} else {

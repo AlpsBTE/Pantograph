@@ -135,7 +135,6 @@ button img { width: 22px; height: 22px; image-rendering: pixelated; transform: t
 .picture:has(canvas) { border-color: #000; }
 .picture > * { grid-area: 1 / 1; }
 .picture canvas { width: 32px; height: 32px; }
-.picture .glyph { height: auto; width: 20px; }
 .name { flex: 1; min-width: 0; text-align: left; }
 .name .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name small { display: flex; flex-wrap: wrap; height: 20px; overflow: hidden; white-space: nowrap; font-size: inherit; color: var(--text-dim); }
@@ -229,7 +228,7 @@ button img { width: 22px; height: 22px; image-rendering: pixelated; transform: t
 #panel .action.go.unavailable { color: var(--text-disabled); }
 #panel .action.danger:hover, #panel .danger.armed { color: #e05050; }
 :is(#panel, #layer-panel) .star { color: #4a5058; width: 20px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
-.glyph { flex: none; width: auto; height: 14px; fill: currentColor; shape-rendering: crispEdges; vertical-align: middle; }
+.glyph { flex: none; fill: currentColor; shape-rendering: crispEdges; vertical-align: middle; }
 #panel .primary .glyph { margin: -3px 8px 0 0; }
 :is(#panel, #layer-panel) .star:hover { color: #8a9098; }
 :is(#panel, #layer-panel) .star.on { color: #ffc83d; }

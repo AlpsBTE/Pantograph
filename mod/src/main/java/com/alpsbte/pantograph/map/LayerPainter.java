@@ -128,7 +128,7 @@ public final class LayerPainter implements AutoCloseable {
 				id -> new TileTextures(layer.source(), Pantograph.tileCache(layer.source()), 1, Pantograph.userAgent(), MAX_LOADED));
 		GeoPos place = this.surroundings.place();
 		TileKey key = TileKey.at(place, layer.pictureZoom());
-		for (int up = 0; up < MAX_LEVELS_UP && key.z() > 0 && tiles.get(key) == null && tiles.isNotFound(key); up++) {
+		for (int up = 0; up < MAX_LEVELS_UP && key.z() > layer.source().minZoom() && tiles.get(key) == null && tiles.isNotFound(key); up++) {
 			key = key.ancestor(1);
 		}
 		if (tiles.get(key) != null) {

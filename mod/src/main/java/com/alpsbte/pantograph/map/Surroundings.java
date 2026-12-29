@@ -24,9 +24,9 @@ public final class Surroundings {
 	private GeoPos place = new GeoPos(0, 0);
 	private GeoBounds area = new GeoBounds(0, 0, 0, 0);
 	private long steppedAt = 0;
-	/** Per layer id, what {@link #shows} and {@link #sourceHere} have answered. */
+	/** Per layer id, what {@link #shows} and {@link #sourcesHere} have answered. */
 	private final Map<String, Boolean> shown = new HashMap<>();
-	private final Map<String, Optional<TileSource>> covering = new HashMap<>();
+	private final Map<String, List<TileSource>> covering = new HashMap<>();
 
 	private MapLayers layers = null;
 	private List<String> favorites = List.of();
@@ -70,9 +70,9 @@ public final class Surroundings {
 		return this.shown.computeIfAbsent(layer.id(), id -> layer.touches(this.area));
 	}
 
-	/** The layer's source that has imagery where the player is. */
-	public Optional<TileSource> sourceHere(MapLayer layer) {
-		return this.covering.computeIfAbsent(layer.id(), id -> layer.sourceAt(this.place));
+	/** The layer's sources that may have imagery where the player is, the topmost first. */
+	public List<TileSource> sourcesHere(MapLayer layer) {
+		return this.covering.computeIfAbsent(layer.id(), id -> layer.sourcesAt(this.place));
 	}
 
 	/** All the layers there are, by place. */

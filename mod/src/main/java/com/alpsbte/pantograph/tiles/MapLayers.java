@@ -21,15 +21,19 @@ public final class MapLayers {
 	public static final String BASEMAP_AT_MAP = "basemap-at-map";
 	public static final String BASEMAP_DE_MAP = "basemap-de-map";
 	public static final String SWISSTOPO_MAP = "swisstopo-map";
+	public static final String FRANCE_MAP = "plan-ign";
 	public static final String SENTINEL_2 = "sentinel-2-cloudless";
 	public static final String BASEMAP_AT = "basemap-at-orthofoto";
 	public static final String SWISSTOPO = "swisstopo-swissimage";
 	public static final String GERMANY_PHOTO = "deutschland-orthofoto";
 	public static final String POLAND_PHOTO = "polska-ortofotomapa";
 	public static final String POLAND_PHOTO_DETAILED = "polska-ortofotomapa-wysoka-rozdzielczosc";
+	public static final String FRANCE_PHOTO = "france-orthophoto";
+	public static final String FRANCE_PHOTO_DETAILED = "france-orthophoto-tres-haute-resolution";
 	public static final String BEV_CADASTRE = "bev-kataster";
 	public static final String SWISS_CADASTRE = "geodienste-amtliche-vermessung";
 	public static final String POLISH_CADASTRE = "polska-ewidencja-gruntow";
+	public static final String FRENCH_CADASTRE = "france-cadastre";
 	public static final String VIENNA_MAP = "wien-grundkarte";
 	public static final String VORARLBERG = "vorarlberg-orthofoto-2025";
 	public static final String ZURICH_SUMMER_2024 = "zuerich-orthofoto-sommer-2024";
@@ -59,6 +63,9 @@ public final class MapLayers {
 	private static final GeoBounds GERMANY = new GeoBounds(47.27, 5.86, 55.06, 15.05);
 
 	private static final Outline POLISH_OUTLINE = Outline.load("poland");
+	/** With Monaco and the overseas departments and islands, but without those in the Pacific. */
+	private static final Outline FRENCH_OUTLINE = Outline.load("france");
+	private static final GeoBounds METROPOLITAN_FRANCE = new GeoBounds(41.3, -5.2, 51.1, 9.6);
 
 	private static final TileSource BAVARIA = germanState("bavaria",
 			"https://geoservices.bayern.de/od/wms/dop/v1/dop20?LAYERS=by_dop20c" + WMS_PHOTO, 19,
@@ -125,6 +132,9 @@ public final class MapLayers {
 					TileSource.of("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg", 19,
 							"© Data: swisstopo").withShortAttribution("© swisstopo").withWhiteTileAsMissing(true)
 							.withBounds(new GeoBounds(45.398181, 5.140242, 48.230651, 11.47757))),
+			// Plan IGN, Licence Ouverte. White around the country.
+			new MapLayer(FRANCE_MAP, "Plan IGN", "", LayerCategory.MAP, LayerPlace.of("FR", "MC"),
+					ign("tms/1.0.0/GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2/{z}/{x}/{y}.png", 19, "© IGN – Plan IGN")),
 			// Land use of the Austrian cadastre, without the parcel numbers, CC BY 4.0. A WMS: empty below zoom 14.
 			new MapLayer(BEV_CADASTRE, "BEV Kataster", "", LayerCategory.MAP, LayerPlace.of("AT"),
 					TileSource.of("https://data.bev.gv.at/geoserver/BEVdataKAT/wms?LAYERS=DKM_NFL" + WMS_TILE, 20,
@@ -142,6 +152,9 @@ public final class MapLayers {
 					TileSource.of("https://integracja.gugik.gov.pl/cgi-bin/KrajowaIntegracjaEwidencjiGruntow?LAYERS=dzialki,budynki" + WMS_TILE, 20,
 							"Źródło: GUGiK, Krajowa Integracja Ewidencji Gruntów (geoportal.gov.pl)").withShortAttribution("GUGiK (KIEG)")
 							.withMinZoom(17).withOutline(POLISH_OUTLINE)),
+			// Parcels with their numbers, and buildings, of the French cadastre. Only sections below zoom 16, no buildings below 17.
+			new MapLayer(FRENCH_CADASTRE, "Cadastre", "", LayerCategory.MAP, LayerPlace.of("FR"),
+					ign("tms/1.0.0/CADASTRALPARCELS.PARCELLAIRE_EXPRESS/{z}/{x}/{y}.png", 19, "© IGN, DGFiP – Parcellaire Express (PCI)").withMinZoom(16)),
 			// Vienna's city map (Flächen-Mehrzweckkarte), CC BY 4.0. Outside the city it is only roughly coloured in, which
 			// would cover the layers below.
 			new MapLayer(VIENNA_MAP, "Stadtplan Grundkarte", "", LayerCategory.MAP, new LayerPlace(List.of("AT"), "Vienna", false),
@@ -170,6 +183,14 @@ public final class MapLayers {
 			new MapLayer(POLAND_PHOTO_DETAILED, "Ortofoto", "5–10 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("PL"),
 					TileSource.of("https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/HighResolution?LAYERS=Raster&BGCOLOR=0x010203" + WMS_TILE, 21, GUGIK)
 							.withShortAttribution("GUGiK").withMinZoom(6).withOutline(POLISH_OUTLINE)),
+			// Always the newest photos there are. Up to zoom 12 it is a satellite image of the whole world, then white around the country.
+			new MapLayer(FRANCE_PHOTO, "Orthophoto", "20 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("FR", "MC"),
+					ign("tms/1.0.0/ORTHOIMAGERY.ORTHOPHOTOS/{z}/{x}/{y}.jpeg", 19, "© IGN – BD ORTHO")),
+			// The sharpest ones instead, even if they are older, and only where there are any: made for the maps of streets
+			// (PCRS), and of a few cities.
+			new MapLayer(FRANCE_PHOTO_DETAILED, "Orthophoto", "5–10 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("FR"), List.of(
+					ignDetailed("wms-r/wms?LAYERS=PCRS.LAMB93" + WMS + "&FORMAT=image/png", "© IGN et partenaires – PCRS"),
+					ignDetailed("tms/1.0.0/THR.ORTHOIMAGERY.ORTHOPHOTOS/{z}/{x}/{y}.jpeg", "© IGN – BD ORTHO"))),
 			// Of states, cantons and cities, where they are better than their country's. The names are short, so that the
 			// sidebar has room for the year.
 			regionalPhoto(VORARLBERG, "Orthofoto 2025", "10 cm", "AT", "Vorarlberg", Outline.load("vorarlberg"),
@@ -209,6 +230,15 @@ public final class MapLayers {
 	/** Further out than zoom 6, Hesse and Saxony send only white. */
 	private static TileSource germanState(String outline, String url, int maxZoom, String attribution) {
 		return TileSource.of(url, maxZoom, attribution).withOutline(Outline.load("germany/" + outline)).withMinZoom(6);
+	}
+
+	/** One of the French national mapping agency's, Licence Ouverte. */
+	private static TileSource ign(String path, int maxZoom, String attribution) {
+		return TileSource.of("https://data.geopf.fr/" + path, maxZoom, attribution).withShortAttribution("© IGN").withOutline(FRENCH_OUTLINE);
+	}
+
+	private static TileSource ignDetailed(String path, String attribution) {
+		return ign(path, 21, attribution).withWhiteAsNoData(true).withMinZoom(6).withBounds(METROPOLITAN_FRANCE);
 	}
 
 	private static MapLayer zurichPhoto(String id, String name, String description, String layer, int maxZoom) {

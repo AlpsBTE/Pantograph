@@ -119,19 +119,13 @@ public final class LayerPainter implements AutoCloseable {
 		graphics.fill(left + 1, top + 1, left + PICTURE_SIZE - 1, top + PICTURE_SIZE - 1, Ui.CONTROL);
 		Ui.glyphCentered(graphics, icon(layer.category()), left, top, PICTURE_SIZE, PICTURE_SIZE, Ui.TEXT_DIM);
 		// Over the icon, which stays visible where a tile is empty: some servers have such tiles outside their country.
-		this.surroundings.sourceHere(layer).ifPresent(source -> this.drawTile(graphics, layer, source, left, top));
+		this.drawTile(graphics, layer, left, top);
 	}
 
-	private void drawTile(GuiGraphicsExtractor graphics, MapLayer layer, TileSource source, int left, int top) {
-		TileTextures tiles = this.tiles.computeIfAbsent(source,
-				unused -> new TileTextures(source, Pantograph.tileCache(source), 1, Pantograph.userAgent(), MAX_LOADED));
-		GeoPos place = this.surroundings.place();
-		TileKey key = TileKey.at(place, layer.pictureZoom(source));
-		for (int up = 0; up < MAX_LEVELS_UP && key.z() > source.minZoom() && tiles.get(key) == null && tiles.isNotFound(key); up++) {
-			key = key.ancestor(1);
-		}
-		if (tiles.get(key) != null) {
-			this.pictures.put(layer.id(), Picture.around(place, tiles, key));
+	/** From the first source that has a tile there. */
+	private void drawTile(GuiGraphicsExtractor graphics, MapLayer layer, int left, int top) {
+		if (this.surroundings.sourcesHere(layer).stream().noneMatch(source -> this.findPicture(layer, source))) {
+			this.pictures.remove(layer.id());
 		}
 		Picture picture = this.pictures.get(layer.id());
 		GpuTextureView texture = picture == null ? null : picture.tiles().get(picture.tile());
@@ -141,6 +135,22 @@ public final class LayerPainter implements AutoCloseable {
 		graphics.outline(left, top, PICTURE_SIZE, PICTURE_SIZE, 0xFF000000);
 		graphics.blit(texture, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR), left + 1, top + 1,
 				left + PICTURE_SIZE - 1, top + PICTURE_SIZE - 1, picture.u(), picture.u() + PICTURE_PART, picture.v(), picture.v() + PICTURE_PART);
+	}
+
+	/** @return whether the source has a tile for the picture, or may have one that is still loading */
+	private boolean findPicture(MapLayer layer, TileSource source) {
+		TileTextures tiles = this.tiles.computeIfAbsent(source,
+				unused -> new TileTextures(source, Pantograph.tileCache(source), 1, Pantograph.userAgent(), MAX_LOADED));
+		GeoPos place = this.surroundings.place();
+		TileKey key = TileKey.at(place, layer.pictureZoom(source));
+		for (int up = 0; up < MAX_LEVELS_UP && key.z() > source.minZoom() && tiles.get(key) == null && tiles.isNotFound(key); up++) {
+			key = key.ancestor(1);
+		}
+		if (tiles.get(key) != null) {
+			this.pictures.put(layer.id(), Picture.around(place, tiles, key));
+			return true;
+		}
+		return tiles.isLoading(key);
 	}
 
 	private static String[] icon(LayerCategory category) {

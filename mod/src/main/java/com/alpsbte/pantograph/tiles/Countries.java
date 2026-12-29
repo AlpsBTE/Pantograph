@@ -42,8 +42,8 @@ public final class Countries {
 
 	/**
 	 * From country-coder's borders.json (ISC license), with the parts that have no code of their own in ISO 3166 (such as
-	 * the Canary Islands) added to their country. Per country its lines: longitude and latitude of the first
-	 * point, then the steps to each next one.
+	 * the Canary Islands) added to their country, and also France's overseas departments and Atlantic islands, as its maps
+	 * have them too. Per country its lines: longitude and latitude of the first point, then the steps to each next one.
 	 */
 	private static Map<String, Outline> load() {
 		Map<String, Outline> countries = new HashMap<>();

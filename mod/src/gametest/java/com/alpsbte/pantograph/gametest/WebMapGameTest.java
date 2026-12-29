@@ -131,7 +131,7 @@ public final class WebMapGameTest implements FabricClientGameTest {
 		expect(border.statusCode() == 200 && border.headers().firstValue("Content-Type").orElse("").equals("image/png"), "tile at the border", null);
 		// Germany's is made of the states': Frankfurt is in Hesse, not in Bavaria.
 		JsonObject frankfurt = json(this.get(context, "/v1/map/layers/near?lat=50.1109&lon=8.6821&south=50.11&west=8.68&north=50.12&east=8.69"));
-		int covering = frankfurt.getAsJsonObject("covering").get(MapLayers.GERMANY_PHOTO).getAsInt();
+		int covering = frankfurt.getAsJsonObject("covering").getAsJsonArray(MapLayers.GERMANY_PHOTO).get(0).getAsInt();
 		List<String> states = Pantograph.layers().get(MapLayers.GERMANY_PHOTO).sources().stream().map(TileSource::shortAttribution).toList();
 		expect(states.get(covering).equals("HVBG") && this.get(context, "/v1/map/tiles/" + MapLayers.GERMANY_PHOTO + "/"
 				+ states.indexOf("Bayer. Vermessungsverwaltung") + "/16/34348/22194").statusCode() == 422, "the state that has the tile: " + covering, null);

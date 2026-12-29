@@ -82,6 +82,9 @@ screen always shows the credit of every source on screen.
 - **Ortofoto and Ewidencja gruntów of Poland**: Główny Urząd Geodezji i Kartografii (GUGiK), the cadastre with the
   data of the counties. Free to use if the source is named, subject to the
   [terms of geoportal.gov.pl](https://www.geoportal.gov.pl/pl/o-geoportalu/regulamin/).
+- **Orthophoto, Plan IGN and Cadastre of France**: © [IGN](https://www.ign.fr), the sharper photos with its
+  partners of the PCRS, the cadastre with the Direction générale des Finances publiques (DGFiP),
+  [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
 - **BEV Kataster (land use)**: © BEV, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Amtliche Vermessung (geodienste.ch)**: © Amtliche Vermessung Schweiz / FL, subject to the
   [terms of geodienste.ch](https://geodienste.ch/terms-of-use) (desktop applications count as fair use) and to those of
@@ -106,6 +109,8 @@ The mod jar contains simplified outlines that the countries' layers are cut to:
 - Switzerland and Liechtenstein, made from swissBOUNDARIES3D (© swisstopo, same terms as above).
 - Poland, made from the Państwowy Rejestr Granic (GUGiK, same terms as above). It is moved outwards a little, as the photos
   go further.
+- France, made from ADMIN EXPRESS COG 2026 (© IGN, Licence Ouverte 2.0), with Monaco from the country borders below. It is
+  moved outwards a little too, more along the coast.
 
 ## Outlines of states, cantons and cities
 

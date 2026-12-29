@@ -30,7 +30,6 @@ import com.alpsbte.pantograph.tiles.LayerGroups;
 import com.alpsbte.pantograph.tiles.LayerLabel;
 import com.alpsbte.pantograph.tiles.LayerNames;
 import com.alpsbte.pantograph.tiles.MapLayer;
-import com.alpsbte.pantograph.tiles.Outline;
 import com.alpsbte.pantograph.tiles.TileDownloader;
 import com.alpsbte.pantograph.tiles.TileFetcher;
 import com.alpsbte.pantograph.tiles.TileKey;
@@ -158,7 +157,7 @@ final class WebMap {
 	// Tiles
 
 	/**
-	 * The tile at {@code <layer id>/<number of its source>/<z>/<x>/<y>}, cut to the source's outline; null if there is no
+	 * The tile at {@code <layer id>/<number of its source>/<z>/<x>/<y>}, see-through where the source has no imagery; null if there is no
 	 * such layer, source or tile, or it isn't wanted anymore.
 	 * Blocks; not on the render thread.
 	 */
@@ -200,12 +199,13 @@ final class WebMap {
 					Pantograph.config().downloads.maxConcurrentDownloads, Pantograph.userAgent()));
 		}
 		TileFetcher.Result result = fetcher.fetch(key, wanted);
-		Outline outline = source.outline();
-		return outline == null || result == null || result.data() == null || outline.contains(key) ? result : cut(result.data(), key, outline);
+		boolean asServed = !source.whiteIsNoData() && !source.whiteTileIsMissing()
+				&& (source.outline() == null || source.outline().contains(key));
+		return asServed || result == null || result.data() == null ? result : withoutNoData(result.data(), key, source);
 	}
 
-	/** A tile as the page gets it: a PNG, see-through outside the outline. */
-	private static TileFetcher.Result cut(byte[] data, TileKey key, Outline outline) {
+	/** A tile as the page gets it: a PNG if any of it had to be made see-through. */
+	private static TileFetcher.Result withoutNoData(byte[] data, TileKey key, TileSource source) {
 		try {
 			BufferedImage tile = ImageIO.read(new ByteArrayInputStream(data));
 			if (tile != null) {
@@ -213,8 +213,13 @@ final class WebMap {
 				int height = tile.getHeight();
 				BufferedImage cut = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
 				cut.setRGB(0, 0, width, height, tile.getRGB(0, 0, width, height, null, 0, width), 0, width);
-				outline.cut(key, width, height, (x, y) -> cut.setRGB(x, y, 0));
-				return new TileFetcher.Result(GameTextures.png(cut), null);
+				boolean[] erased = {false};
+				if (TileDownloader.eraseNoData(source, key, width, height, cut::getRGB, (x, y) -> {
+					cut.setRGB(x, y, 0);
+					erased[0] = true;
+				})) {
+					return new TileFetcher.Result(erased[0] ? GameTextures.png(cut) : data, null);
+				}
 			}
 		} catch (IOException e) {
 			Pantograph.LOGGER.debug("Could not cut tile {}", key, e);
@@ -291,8 +296,6 @@ final class WebMap {
 		json.addProperty("maxZoom", source.maxZoom());
 		json.addProperty("attribution", source.attribution());
 		json.addProperty("shortAttribution", source.shortAttribution());
-		json.addProperty("whiteIsNoData", source.whiteIsNoData());
-		json.addProperty("whiteTileIsMissing", source.whiteTileIsMissing());
 		GeoBounds bounds = source.bounds();
 		if (bounds != null) {
 			JsonArray box = new JsonArray();
@@ -307,7 +310,7 @@ final class WebMap {
 
 	/**
 	 * What {@link Surroundings} are for the game's own map: all layers by place, those with imagery at the player's place
-	 * (with the number of the source that has it) and those with some on screen. Asked for often while the map or the player
+	 * (with the numbers of the sources that may have it) and those with some on screen. Asked for often while the map or the player
 	 * moves, so the render thread only says which layers there are.
 	 */
 	static JsonObject layersNear(GeoPos place, GeoBounds area) {
@@ -330,7 +333,10 @@ final class WebMap {
 		json.add("groups", groups);
 		JsonObject covering = new JsonObject();
 		for (MapLayer layer : layers.all()) {
-			layer.sourceAt(place).ifPresent(source -> covering.addProperty(layer.id(), layer.sources().indexOf(source)));
+			List<Integer> sources = layer.sourcesAt(place).stream().map(layer.sources()::indexOf).toList();
+			if (!sources.isEmpty()) {
+				covering.add(layer.id(), BrowserBridge.GSON.toJsonTree(sources));
+			}
 		}
 		json.add("covering", covering);
 		json.add("showing", ids(layers.all().stream().filter(layer -> layer.touches(area))));

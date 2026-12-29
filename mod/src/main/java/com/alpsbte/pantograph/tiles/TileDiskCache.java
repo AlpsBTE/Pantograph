@@ -1,5 +1,7 @@
 package com.alpsbte.pantograph.tiles;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -19,6 +21,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.imageio.ImageIO;
 
 /**
  * Tiles on disk: {@code <root>/<z>/<x>/<y>.tile} holds the bytes as served, {@code <y>.meta} the
@@ -81,6 +84,12 @@ public final class TileDiskCache {
 		return Optional.of(new Entry(data, expiresAt, meta.getProperty("etag"), meta.getProperty("lastModified")));
 	}
 
+	/** A tile just as it was served. */
+	public void write(TileKey key, byte[] data, HttpHeaders headers) throws IOException {
+		this.write(key, new Entry(data, expiry(headers, Instant.now(), isEmpty(data)),
+				headers.firstValue("ETag").orElse(null), headers.firstValue("Last-Modified").orElse(null)));
+	}
+
 	public void write(TileKey key, Entry entry) throws IOException {
 		Path data = this.dataPath(key);
 		Files.createDirectories(data.getParent());
@@ -88,9 +97,22 @@ public final class TileDiskCache {
 		this.writeMeta(key, entry.expiresAt(), entry.etag(), entry.lastModified());
 	}
 
-	/** After a 304: the stored tile is still good until {@code expiresAt}. */
-	public void refresh(TileKey key, Instant expiresAt, String etag, String lastModified) throws IOException {
-		this.writeMeta(key, expiresAt, etag, lastModified);
+	/** After a 304: the stored tile is still good. */
+	public void refresh(TileKey key, Entry stored, HttpHeaders headers) throws IOException {
+		this.writeMeta(key, expiry(headers, Instant.now(), isEmpty(stored.data())),
+				headers.firstValue("ETag").orElse(stored.etag()), headers.firstValue("Last-Modified").orElse(stored.lastModified()));
+	}
+
+	private static boolean isEmpty(byte[] data) {
+		if (!"image/png".equals(TileFetcher.contentType(data))) {
+			return false;
+		}
+		try {
+			BufferedImage tile = ImageIO.read(new ByteArrayInputStream(data));
+			return tile != null && TileDownloader.isEmpty(tile.getWidth(), tile.getHeight(), tile::getRGB);
+		} catch (IOException | RuntimeException | LinkageError e) {
+			return false;
+		}
 	}
 
 	private void writeMeta(TileKey key, Instant expiresAt, String etag, String lastModified) throws IOException {
@@ -119,7 +141,7 @@ public final class TileDiskCache {
 	 * When a response expires: the later of what the server allows (Cache-Control max-age, else
 	 * Expires relative to Date) and {@link #MIN_TTL}, or {@link #MIN_TTL_EMPTY}.
 	 */
-	public static Instant expiry(HttpHeaders headers, Instant now, boolean empty) {
+	static Instant expiry(HttpHeaders headers, Instant now, boolean empty) {
 		Duration ttl = Duration.ZERO;
 
 		Optional<String> cacheControl = headers.firstValue("Cache-Control");

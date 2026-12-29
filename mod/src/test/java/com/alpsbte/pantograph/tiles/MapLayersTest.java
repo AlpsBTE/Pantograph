@@ -1,6 +1,7 @@
 package com.alpsbte.pantograph.tiles;
 
 import static java.util.Map.entry;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -25,7 +26,7 @@ class MapLayersTest {
 	}
 
 	private static boolean covers(MapLayer layer, GeoPos pos) {
-		return layer.sourceAt(pos).isPresent();
+		return !layer.sourcesAt(pos).isEmpty();
 	}
 
 	/** The one source of a layer that is shown at a place at a zoom. */
@@ -121,7 +122,7 @@ class MapLayersTest {
 		places.forEach((place, host) -> {
 			TileSource source = sourceShown(germany, place, 16);
 			assertTrue(source.uri(TileKey.at(place, 16)).getHost().endsWith(host), host + ": " + source);
-			assertEquals(source, germany.sourceAt(place).orElseThrow());
+			assertEquals(source, germany.sourcesAt(place).getFirst());
 			sourceShown(germany, place, 6);
 		});
 		assertFalse(covers(germany, new GeoPos(47.8095, 13.0550)), "Salzburg");
@@ -153,6 +154,45 @@ class MapLayersTest {
 		assertTrue(source(MapLayers.POLAND_PHOTO).covers(tileAt(5, 52.2319, 21.0067)));
 		assertFalse(source(MapLayers.POLISH_CADASTRE).covers(tileAt(16, 52.2319, 21.0067)));
 		assertTrue(source(MapLayers.POLISH_CADASTRE).covers(tileAt(17, 52.2319, 21.0067)));
+	}
+
+	/** Its photos are of the whole world when zoomed out, and white around the country up close. */
+	@Test
+	void franceIsCutToTheCountry() {
+		for (String id : List.of(MapLayers.FRANCE_MAP, MapLayers.FRANCE_PHOTO, MapLayers.FRENCH_CADASTRE)) {
+			MapLayer layer = DEFAULTS.get(id);
+			assertTrue(covers(layer, new GeoPos(48.8566, 2.3522)), id + ": Paris");
+			assertTrue(covers(layer, new GeoPos(48.5734, 7.7521)), id + ": Strasbourg");
+			assertTrue(covers(layer, new GeoPos(48.3300, -4.4500)), id + ": the bay of Brest");
+			assertTrue(covers(layer, new GeoPos(-20.8789, 55.4481)), id + ": Réunion");
+			assertFalse(covers(layer, new GeoPos(48.5760, 7.8150)), id + ": Kehl");
+			assertFalse(covers(layer, new GeoPos(46.2044, 6.1432)), id + ": Geneva");
+			assertFalse(covers(layer, new GeoPos(42.4640, 1.9800)), id + ": Llívia, a part of Spain inside");
+			assertFalse(source(id).covers(tileAt(16, 47.0, -4.5)), id + ": the sea");
+		}
+		assertTrue(DEFAULTS.get(MapLayers.FRANCE_PHOTO).isWithin(new GeoPos(14.6161, -61.0588), 0), "Martinique");
+		assertEquals(2, DEFAULTS.get(MapLayers.FRANCE_PHOTO_DETAILED).sourcesAt(new GeoPos(48.8566, 2.3522)).size(), "only one of them has photos of Paris");
+		GeoPos monaco = new GeoPos(43.7396, 7.4275);
+		assertTrue(covers(DEFAULTS.get(MapLayers.FRANCE_PHOTO), monaco));
+		assertTrue(covers(DEFAULTS.get(MapLayers.FRANCE_MAP), monaco));
+		assertFalse(source(MapLayers.FRENCH_CADASTRE).covers(tileAt(15, 48.8566, 2.3522)));
+		for (TileSource source : DEFAULTS.get(MapLayers.FRANCE_PHOTO_DETAILED).sources()) {
+			assertTrue(source.whiteIsNoData());
+			assertTrue(source.covers(tileAt(18, 48.8566, 2.3522)));
+			assertFalse(source.covers(tileAt(18, -20.8789, 55.4481)), "only in Europe");
+		}
+	}
+
+	/** A tile of the whole world goes through every line. */
+	@Test
+	void outlinesHaveNoEmptyLines() {
+		for (MapLayer layer : MapLayers.BUILT_IN) {
+			for (TileSource source : layer.sources()) {
+				if (source.outline() != null) {
+					assertDoesNotThrow(() -> source.outline().cut(new TileKey(0, 0, 0), 1, 1, (x, y) -> {}), layer.id());
+				}
+			}
+		}
 	}
 
 	/** Some servers count their zooms from a later one. */
@@ -212,15 +252,19 @@ class MapLayersTest {
 	/** A white roof or car is part of the photo; "no data" is a large white area. */
 	@Test
 	void onlyMuchWhiteIsNoData() {
-		assertEquals(0, clearedPixels(9), "just under 1 %");
-		assertEquals(10, clearedPixels(10));
-		assertEquals(1000, clearedPixels(1000));
+		assertEquals(0, clearedPixels(0, 9), "just under 1 %");
+		assertEquals(10, clearedPixels(0, 10));
+		assertEquals(1000, clearedPixels(0, 1000));
+		assertEquals(0, clearedPixels(210, 390), "large, but not at a corner or much of a side");
+		assertEquals(0, clearedPixels(10, 29), "just under a fifth of a side");
+		assertEquals(20, clearedPixels(10, 30));
 	}
 
-	/** How many pixels of a 100 × 10 tile are made transparent if the first ones are white. */
-	private static int clearedPixels(int white) {
+	/** How many pixels of a 100 × 10 tile are made transparent if those from one to another are white. */
+	private static int clearedPixels(int from, int to) {
 		int[] cleared = {0};
-		TileDownloader.clearNoDataWhite(100, 10, (x, y) -> y * 100 + x < white ? 0xFFFFFFFF : 0xFF405060, (x, y) -> cleared[0]++);
+		TileDownloader.clearNoDataWhite(100, 10, (x, y) -> y * 100 + x >= from && y * 100 + x < to ? 0xFFFFFFFF : 0xFF405060,
+				(x, y) -> cleared[0]++);
 		return cleared[0];
 	}
 

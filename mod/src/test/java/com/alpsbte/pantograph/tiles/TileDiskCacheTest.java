@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.http.HttpHeaders;
 import java.nio.file.Files;
@@ -14,6 +16,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -74,12 +77,33 @@ class TileDiskCacheTest {
 		assertFalse(entry.isFresh(NOW));
 		assertTrue(entry.isFresh(NOW.minusSeconds(1)));
 
-		cache.refresh(key, NOW.plus(Duration.ofDays(7)), "\"abc\"", "Wed, 16 Dec 2026 10:00:00 GMT");
+		cache.refresh(key, entry, headers(Map.of("Last-Modified", "Wed, 16 Dec 2026 10:00:00 GMT")));
 		entry = cache.read(key).orElseThrow();
-		assertTrue(entry.isFresh(NOW));
+		assertTrue(entry.isFresh(Instant.now()));
+		assertEquals("\"abc\"", entry.etag());
 		assertEquals("Wed, 16 Dec 2026 10:00:00 GMT", entry.lastModified());
 		try (var files = Files.list(dir.resolve("16/35748"))) {
 			assertEquals(2, files.count(), "no temp files left behind");
+		}
+	}
+
+	/** Also if the server says that it is still the same. */
+	@Test
+	void emptyTilesStayShortLived(@TempDir Path dir) throws IOException {
+		TileDiskCache cache = new TileDiskCache(dir);
+		TileKey key = new TileKey(1, 0, 0);
+		for (int argb : new int[] {0x00000000, 0xFF405060}) {
+			BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+			image.setRGB(0, 0, argb);
+			ByteArrayOutputStream png = new ByteArrayOutputStream();
+			ImageIO.write(image, "png", png);
+			Instant soon = Instant.now().plus(Duration.ofDays(1));
+
+			cache.write(key, png.toByteArray(), headers(Map.of()));
+			TileDiskCache.Entry entry = cache.read(key).orElseThrow();
+			assertEquals(argb != 0, entry.isFresh(soon));
+			cache.refresh(key, entry, headers(Map.of()));
+			assertEquals(argb != 0, cache.read(key).orElseThrow().isFresh(soon));
 		}
 	}
 

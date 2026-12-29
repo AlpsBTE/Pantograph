@@ -193,23 +193,26 @@ export class Layers {
 			list.querySelectorAll('.picture').forEach(picture => this.#fill(picture)));
 	}
 
-	/** Draws a picture for where the player is now; the one before stays until that is loaded. */
+	/** Draws a picture for where the player is now, from the first source that has one; the one before stays until that is loaded. */
 	async #fill(picture) {
 		const {place} = this;
 		const layer = this.all.get(picture.dataset.layer);
-		const source = layer?.sources[this.near.covering[layer.id]];
-		if (!source) {
-			picture.querySelector('canvas')?.remove();
-			return;
+		for (const number of this.near.covering[layer?.id] ?? []) {
+			const source = layer.sources[number];
+			const found = source && await this.#tile(source, source.pictureZoom, MAX_LEVELS_UP);
+			if (place !== this.place) {
+				return;
+			}
+			if (found) {
+				const canvas = el('canvas', {width: PICTURE_SIZE, height: PICTURE_SIZE});
+				const {image, left, top} = found;
+				canvas.getContext('2d').drawImage(image, left, top, PICTURE_PIXELS, PICTURE_PIXELS, 0, 0, PICTURE_SIZE, PICTURE_SIZE);
+				// Over the icon, which stays visible where a tile is empty.
+				picture.replaceChildren(glyph(layer.category.toLowerCase()), canvas);
+				return;
+			}
 		}
-		const found = place && await this.#tile(source, source.pictureZoom, MAX_LEVELS_UP);
-		if (found && place === this.place) {
-			const canvas = el('canvas', {width: PICTURE_SIZE, height: PICTURE_SIZE});
-			const {image, left, top} = found;
-			canvas.getContext('2d').drawImage(image, left, top, PICTURE_PIXELS, PICTURE_PIXELS, 0, 0, PICTURE_SIZE, PICTURE_SIZE);
-			// Over the icon, which stays visible where a tile is empty.
-			picture.replaceChildren(glyph(layer.category.toLowerCase()), canvas);
-		}
+		picture.querySelector('canvas')?.remove();
 	}
 
 	/** The tile of the pictures' place, or one further up: {image, left, top: the part around the place}; null if there is none. */

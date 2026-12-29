@@ -20,6 +20,9 @@ import java.util.concurrent.LinkedBlockingDeque;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.IntPredicate;
+import java.util.function.IntUnaryOperator;
+import java.util.stream.IntStream;
 import javax.imageio.ImageIO;
 
 /**
@@ -37,6 +40,8 @@ public final class TileDownloader implements AutoCloseable {
 	static final int NO_DATA_WHITE_MIN = 245;
 	/** Fewer white pixels than this part of a tile aren't "no data", but roofs, cars or road markings. */
 	static final double NO_DATA_MIN_PART = 0.01;
+	/** Where imagery is missing, a corner of the tile is white, or at least this part of a side. */
+	static final double NO_DATA_MIN_SIDE = 0.2;
 
 	/** A tile not asked for again within this time is no longer on screen. */
 	private static final long WANTED_WINDOW_NANOS = Duration.ofMillis(1500).toNanos();
@@ -250,15 +255,10 @@ public final class TileDownloader implements AutoCloseable {
 		}
 
 		int status = response.statusCode();
-		Instant now = Instant.now();
-		String etag = response.headers().firstValue("ETag").orElse(null);
-		String lastModified = response.headers().firstValue("Last-Modified").orElse(null);
-
 		if (status == 304 && cached.isPresent()) {
 			this.consecutiveFailures.set(0);
 			try {
-				this.cache.refresh(key, TileDiskCache.expiry(response.headers(), now, false),
-						etag != null ? etag : cached.get().etag(), lastModified != null ? lastModified : cached.get().lastModified());
+				this.cache.refresh(key, cached.get(), response.headers());
 			} catch (IOException e) {
 				Pantograph.LOGGER.debug("Could not update cached tile {}", key, e);
 			}
@@ -274,9 +274,8 @@ public final class TileDownloader implements AutoCloseable {
 				this.failUnlessCached(key, cached, Failure.UNUSABLE);
 				return;
 			}
-			Instant expiresAt = TileDiskCache.expiry(response.headers(), now, isEmpty(image.getWidth(), image.getHeight(), image::getPixel));
 			try {
-				this.cache.write(key, new TileDiskCache.Entry(body, expiresAt, etag, lastModified));
+				this.cache.write(key, body, response.headers());
 			} catch (IOException e) {
 				Pantograph.LOGGER.debug("Could not cache tile {}", key, e);
 			}
@@ -303,61 +302,62 @@ public final class TileDownloader implements AutoCloseable {
 	 */
 	private Delivery imageDelivery(TileKey key, NativeImage image) {
 		PixelReader pixels = image::getPixel;
-		if (this.source.whiteTileIsMissing() && isBlankWhite(image.getWidth(), image.getHeight(), pixels)) {
+		if (!eraseNoData(this.source, key, image.getWidth(), image.getHeight(), pixels,
+				(x, y) -> image.setPixel(x, y, image.getPixel(x, y) & 0x00FFFFFF))) {
 			image.close();
 			return new Delivery.Failed(this, key, Failure.UNUSABLE);
-		}
-		Outline.Eraser eraser = (x, y) -> image.setPixel(x, y, image.getPixel(x, y) & 0x00FFFFFF);
-		if (this.source.whiteIsNoData()) {
-			clearNoDataWhite(image.getWidth(), image.getHeight(), pixels, eraser);
-		}
-		if (this.source.outline() != null) {
-			this.source.outline().cut(key, image.getWidth(), image.getHeight(), eraser);
 		}
 		return new Delivery.Image(this, key, image, hasTransparency(image.getWidth(), image.getHeight(), pixels));
 	}
 
+	/**
+	 * Erases what isn't the source's imagery: "no data" white, and what is outside its outline.
+	 *
+	 * @return false if the tile is completely white, and so counts as missing
+	 */
+	public static boolean eraseNoData(TileSource source, TileKey key, int width, int height, PixelReader pixels, Outline.Eraser eraser) {
+		if ((source.whiteTileIsMissing() || source.whiteIsNoData()) && isBlankWhite(width, height, pixels)) {
+			return false;
+		}
+		if (source.whiteIsNoData()) {
+			clearNoDataWhite(width, height, pixels, eraser);
+		}
+		if (source.outline() != null) {
+			source.outline().cut(key, width, height, eraser);
+		}
+		return true;
+	}
+
 	/** Reads one pixel as ARGB. */
 	@FunctionalInterface
-	interface PixelReader {
+	public interface PixelReader {
 		int argb(int x, int y);
 	}
 
 	/** Whether every pixel is opaque near-white: an empty tile of a source that pads its edges with white. */
 	static boolean isBlankWhite(int width, int height, PixelReader pixels) {
-		for (int y = 0; y < height; y++) {
-			for (int x = 0; x < width; x++) {
-				int argb = pixels.argb(x, y);
-				if ((argb >>> 24) != 0xFF || !isNoDataWhite(argb)) {
-					return false;
-				}
-			}
-		}
-		return true;
+		return all(width, height, pixels, argb -> (argb >>> 24) == 0xFF && isNoDataWhite(argb));
 	}
 
 	/** Whether every pixel is fully transparent. */
 	static boolean isEmpty(int width, int height, PixelReader pixels) {
+		return all(width, height, pixels, argb -> (argb >>> 24) == 0);
+	}
+
+	/** Whether any pixel isn't fully opaque (e.g. a PNG that is transparent outside the source's area). */
+	static boolean hasTransparency(int width, int height, PixelReader pixels) {
+		return !all(width, height, pixels, argb -> (argb >>> 24) == 0xFF);
+	}
+
+	private static boolean all(int width, int height, PixelReader pixels, IntPredicate condition) {
 		for (int y = 0; y < height; y++) {
 			for (int x = 0; x < width; x++) {
-				if ((pixels.argb(x, y) >>> 24) != 0) {
+				if (!condition.test(pixels.argb(x, y))) {
 					return false;
 				}
 			}
 		}
 		return true;
-	}
-
-	/** Whether any pixel isn't fully opaque (e.g. a PNG that is transparent outside the source's area). */
-	static boolean hasTransparency(int width, int height, PixelReader pixels) {
-		for (int y = 0; y < height; y++) {
-			for (int x = 0; x < width; x++) {
-				if ((pixels.argb(x, y) >>> 24) != 0xFF) {
-					return true;
-				}
-			}
-		}
-		return false;
 	}
 
 	/** Makes near-white pixels transparent, if there are enough of them to be "no data". */
@@ -370,7 +370,9 @@ public final class TileDownloader implements AutoCloseable {
 				}
 			}
 		}
-		if (white < NO_DATA_MIN_PART * width * height) {
+		if (white < NO_DATA_MIN_PART * width * height
+				|| !isNoDataSide(width, x -> pixels.argb(x, 0)) && !isNoDataSide(width, x -> pixels.argb(x, height - 1))
+				&& !isNoDataSide(height, y -> pixels.argb(0, y)) && !isNoDataSide(height, y -> pixels.argb(width - 1, y))) {
 			return;
 		}
 		for (int y = 0; y < height; y++) {
@@ -380,6 +382,11 @@ public final class TileDownloader implements AutoCloseable {
 				}
 			}
 		}
+	}
+
+	private static boolean isNoDataSide(int length, IntUnaryOperator argb) {
+		return isNoDataWhite(argb.applyAsInt(0)) || isNoDataWhite(argb.applyAsInt(length - 1))
+				|| IntStream.range(0, length).map(argb).filter(TileDownloader::isNoDataWhite).count() >= NO_DATA_MIN_SIDE * length;
 	}
 
 	static boolean isNoDataWhite(int argb) {

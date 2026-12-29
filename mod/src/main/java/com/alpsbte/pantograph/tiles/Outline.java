@@ -5,7 +5,8 @@ import com.google.gson.reflect.TypeToken;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -133,9 +134,10 @@ public final class Outline {
 		}
 		// The size of a kilometre in the projection depends on the latitude.
 		double scale = Mercator.WORLD_METRES / 1000 * Math.cos(Math.toRadians(pos.lat()));
-		double best = within / scale * (within / scale);
+		double limit = within / scale * (within / scale);
+		double best = limit;
 		// Also around the back of the world.
-		for (int turn = -1; turn <= 1; turn++) {
+		for (int turn : new int[] {0, -1, 1}) {
 			for (int i = 0; i < shape.lines().length; i++) {
 				double[] box = shape.boxes()[i];
 				if (square(Math.max(0, Math.max(box[0] - x - turn, x + turn - box[2])))
@@ -144,7 +146,7 @@ public final class Outline {
 				}
 			}
 		}
-		return Math.sqrt(best) * scale;
+		return best < limit ? Math.sqrt(best) * scale : Double.POSITIVE_INFINITY;
 	}
 
 	private static double squareDistance(double[] line, double x, double y) {
@@ -175,9 +177,10 @@ public final class Outline {
 			return;
 		}
 		double size = 1.0 / TileKey.tilesPerSide(key.z());
+		List<double[]> edges = this.edgesBetween(key.y() * size, (key.y() + 1) * size);
 		for (int row = 0; row < height; row++) {
 			// Going along the row, each crossing of a line goes in or out.
-			double[] crossings = this.crossings((key.y() + (row + 0.5) / height) * size);
+			double[] crossings = crossings(edges, (key.y() + (row + 0.5) / height) * size);
 			int passed = 0;
 			for (int col = 0; col < width; col++) {
 				double x = (key.x() + (col + 0.5) / width) * size;
@@ -191,25 +194,26 @@ public final class Outline {
 		}
 	}
 
-	/** Where the lines cross a parallel, from west to east. */
-	private double[] crossings(double y) {
-		double[] crossings = new double[16];
-		int count = 0;
+	/** The parts of the lines that reach into the strip between two parallels: {from x, from y, to x, to y}. */
+	private List<double[]> edgesBetween(double top, double bottom) {
+		List<double[]> edges = new ArrayList<>();
 		for (double[] line : this.shape().lines()) {
 			double lastX = line[line.length - 2];
 			double lastY = line[line.length - 1];
 			for (int i = 0; i < line.length; i += 2) {
-				if (line[i + 1] <= y != lastY <= y) {
-					if (count == crossings.length) {
-						crossings = Arrays.copyOf(crossings, 2 * count);
-					}
-					crossings[count++] = lastX + (y - lastY) / (line[i + 1] - lastY) * (line[i] - lastX);
+				if (Math.min(lastY, line[i + 1]) <= bottom && Math.max(lastY, line[i + 1]) >= top) {
+					edges.add(new double[] {lastX, lastY, line[i], line[i + 1]});
 				}
 				lastX = line[i];
 				lastY = line[i + 1];
 			}
 		}
-		Arrays.sort(crossings, 0, count);
-		return Arrays.copyOf(crossings, count);
+		return edges;
+	}
+
+	/** Where the edges cross a parallel, from west to east. */
+	private static double[] crossings(List<double[]> edges, double y) {
+		return edges.stream().filter(edge -> edge[3] <= y != edge[1] <= y)
+				.mapToDouble(edge -> edge[0] + (y - edge[1]) / (edge[3] - edge[1]) * (edge[2] - edge[0])).sorted().toArray();
 	}
 }

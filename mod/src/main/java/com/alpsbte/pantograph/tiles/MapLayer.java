@@ -2,7 +2,6 @@ package com.alpsbte.pantograph.tiles;
 
 import com.alpsbte.pantograph.projection.GeoPos;
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Predicate;
 
 /**
@@ -21,10 +20,10 @@ public record MapLayer(String id, String name, String description, LayerCategory
 		this(id, name, description, category, place, List.of(source));
 	}
 
-	/** The source that has the imagery at a place. One that is cut to an outline ends exactly there. */
-	public Optional<TileSource> sourceAt(GeoPos pos) {
+	/** The sources that may have imagery at a place, the topmost first. One that is cut to an outline ends exactly there. */
+	public List<TileSource> sourcesAt(GeoPos pos) {
 		return this.sources.stream().filter(source -> source.contains(pos)
-				&& (source.outline() != null || this.inCountries(code -> Countries.covers(code, pos)))).findFirst();
+				&& (source.outline() != null || this.inCountries(code -> Countries.covers(code, pos)))).toList();
 	}
 
 	/** Whether the layer has imagery no further from a place than a distance in km. */

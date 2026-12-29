@@ -23,7 +23,9 @@ class CountriesTest {
 		assertEquals("JP", Countries.nearest(new GeoPos(35.68, 139.76), 10), "Tokyo");
 		assertEquals("US", Countries.nearest(new GeoPos(21.307, -157.858), 10), "Honolulu, on the coast");
 		assertEquals("FJ", Countries.nearest(new GeoPos(-16.6, -179.99), 60), "across the 180th meridian");
+		assertEquals("FR", Countries.nearest(new GeoPos(-20.8789, 55.4481), 10), "Réunion");
 		assertNull(Countries.nearest(new GeoPos(0, -20), 10), "the Atlantic");
+		assertNull(Countries.nearest(new GeoPos(19.427026799880096, -67.6531968244479), 10), "the Caribbean");
 	}
 
 	@Test

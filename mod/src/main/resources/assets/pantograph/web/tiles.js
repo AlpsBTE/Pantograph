@@ -8,10 +8,6 @@ const MAX_LOADED = 512;
 const RETRY_MILLIS = 15_000;
 /** Tile levels to go up looking for a lower-resolution stand-in for a missing tile. */
 const MAX_STAND_IN_LEVELS = 6;
-/** Smallest channel of a "no data" white (TileDownloader.NO_DATA_WHITE_MIN). */
-const NO_DATA_WHITE_MIN = 245;
-/** Fewer white pixels than this part of a tile aren't "no data" (TileDownloader.NO_DATA_MIN_PART). */
-const NO_DATA_MIN_PART = 0.01;
 
 const ancestor = (key, levels) => ({z: key.z - levels, x: key.x >> levels, y: key.y >> levels});
 
@@ -234,48 +230,26 @@ export class TileStore {
  */
 export async function loadTile(source, key, request = {}, signal = undefined) {
 	const {status, blob} = await fetchTile(source.id, key, request, signal);
-	return blob ? decode(blob, source) : {state: status === 404 ? 'notFound' : 'missing', retry: status !== 404 && status !== 422};
+	return blob ? decode(blob) : {state: status === 404 ? 'notFound' : 'missing', retry: status !== 404 && status !== 422};
 }
 
-const isNoDataWhite = (data, i) => Math.min(data[i], data[i + 1], data[i + 2]) >= NO_DATA_WHITE_MIN;
+/** Reads the image, and whether it is see-through anywhere. */
+async function decode(blob) {
+	const image = await createImageBitmap(blob);
+	// JPEGs have no transparency.
+	return {state: 'loaded', image, transparent: blob.type === 'image/png' && hasTransparency(image)};
+}
 
-/** Reads the image and what is see-through in it, as TileDownloader does. */
-async function decode(blob, source) {
-	let transparent = false;
-	let image = await createImageBitmap(blob);
-	const {width, height} = image;
-	// JPEGs have no transparency of their own.
-	if (blob.type === 'image/png' || source.whiteIsNoData || source.whiteTileIsMissing) {
-		const canvas = new OffscreenCanvas(width, height);
-		const context = canvas.getContext('2d', {willReadFrequently: true});
-		context.drawImage(image, 0, 0);
-		const pixels = context.getImageData(0, 0, width, height);
-		const {data} = pixels;
-		let white = 0;
-		for (let i = 0; i < data.length; i += 4) {
-			if (data[i + 3] < 255) {
-				transparent = true;
-			} else if (isNoDataWhite(data, i)) {
-				white++;
-			}
-		}
-		if (source.whiteTileIsMissing && white === width * height) {
-			image.close();
-			return {state: 'missing'};
-		}
-		if (source.whiteIsNoData && white >= NO_DATA_MIN_PART * width * height) {
-			transparent = true;
-			for (let i = 0; i < data.length; i += 4) {
-				if (isNoDataWhite(data, i)) {
-					data[i + 3] = 0;
-				}
-			}
-			context.putImageData(pixels, 0, 0);
-			image.close();
-			image = canvas.transferToImageBitmap();
+function hasTransparency(image) {
+	const context = new OffscreenCanvas(image.width, image.height).getContext('2d', {willReadFrequently: true});
+	context.drawImage(image, 0, 0);
+	const {data} = context.getImageData(0, 0, image.width, image.height);
+	for (let i = 3; i < data.length; i += 4) {
+		if (data[i] < 255) {
+			return true;
 		}
 	}
-	return {state: 'loaded', image, transparent};
+	return false;
 }
 
 /** Draws a tile, or the part of a tile further up that covers `key`, at its place. */

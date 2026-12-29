@@ -32,7 +32,7 @@ If you have a second screen, you can also open the map in your browser with the 
 The optional browser extension lets you teleport and set your pos1/pos2 directly on Google Maps, swisstopo, geoland.at and map.geo.llv.li.
 
 - **Chrome**: [Chrome Web Store](https://chromewebstore.google.com/detail/mnamioapbejcpnjldaealmmkmglkmkfn)
-- **Firefox**: still being reviewed, coming soon
+- **Firefox**: [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/pantograph-browser-bridge/)
 
 ![Google Maps with the extension](docs/images/extension-gmaps.png)
 ![Swisstopo with the extension](docs/images/extension-swisstopo.png)

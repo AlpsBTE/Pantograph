@@ -36,6 +36,8 @@ public final class MapLayers {
 	public static final String SAN_MARINO_PHOTO = "san-marino-ortofoto";
 	public static final String SPAIN_PHOTO = "pnoa-ortofoto";
 	public static final String SPAIN_PHOTO_DETAILED = "espana-ortofoto-alta-resolucion";
+	public static final String PORTUGAL_PHOTO = "portugal-ortofoto";
+	public static final String MADEIRA_PHOTO = "madeira-ortofoto";
 	public static final String BEV_CADASTRE = "bev-kataster";
 	public static final String SWISS_CADASTRE = "geodienste-amtliche-vermessung";
 	public static final String POLISH_CADASTRE = "polska-ewidencja-gruntow";
@@ -77,6 +79,8 @@ public final class MapLayers {
 	private static final Outline SAN_MARINO_OUTLINE = Outline.load("san-marino");
 	/** With the islands, Ceuta and Melilla, but without the islets off Morocco, most of which have no photos. */
 	private static final Outline SPANISH_OUTLINE = Outline.load("spain/country");
+
+	private static final Outline PORTUGUESE_OUTLINE = Outline.load("portugal-mainland");
 
 	private static final TileSource BAVARIA = germanState("bavaria",
 			"https://geoservices.bayern.de/od/wms/dop/v1/dop20?LAYERS=by_dop20c" + WMS_PHOTO, 19,
@@ -243,6 +247,19 @@ public final class MapLayers {
 					TileSource.of("https://servpub.madrid.es/georaster/ORTOFOTOS/ORTOFOTO_MADRID/ows?LAYERS=ORTOFOTO_MADRID" + WMS_PHOTO, 21,
 							"© Ayuntamiento de Madrid CC BY 4.0").withShortAttribution("© Ayto. de Madrid")
 							.withMinZoom(6).withOutline(Outline.load("spain/madrid")))),
+			// CC BY 4.0. Further out than zoom 14 the photos are empty, so it is a satellite image there.
+			new MapLayer(PORTUGAL_PHOTO, "Ortofoto 2025", "25 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("PT"), List.of(
+					TileSource.of("https://cartografia.dgterritorio.gov.pt/wms/ortos2025?LAYERS=Ortos2025-RGB" + WMS_PHOTO, 19,
+							"Fonte: Direção-Geral do Território (DGT) CC BY 4.0").withShortAttribution("© DGT")
+							.withMinZoom(14).withOutline(PORTUGUESE_OUTLINE),
+					TileSource.of("https://ortos.dgterritorio.gov.pt/wms/ortosat2023?LAYERS=ortoSat2023-CorVerdadeira" + WMS_PHOTO, 13,
+							"Fonte: Direção-Geral do Território (DGT), © Airbus DS (2023)").withShortAttribution("© DGT, Airbus DS (2023)")
+							.withMinZoom(5).withLastZoom(13).withOutline(PORTUGUESE_OUTLINE))),
+			// With Porto Santo and the Desertas. Transparent around them.
+			new MapLayer(MADEIRA_PHOTO, "Ortofoto 2023", "10 cm", LayerCategory.ORTHOPHOTO, new LayerPlace(List.of("PT"), "Madeira", false),
+					TileSource.of("https://irig-sig.madeira.gov.pt/ows/pg/qwc_config/DIR_orto_mosaico?LAYERS=Ortos" + WMS_TILE, 21,
+							"Direção Regional do Ordenamento do Território (DROTe), Madeira").withShortAttribution("DROTe")
+							.withMinZoom(6).withBounds(new GeoBounds(32.38, -17.29, 33.14, -16.26))),
 			// Of states, cantons and cities, where they are better than their country's. The names are short, so that the
 			// sidebar has room for the year.
 			regionalPhoto(VORARLBERG, "Orthofoto 2025", "10 cm", "AT", "Vorarlberg", Outline.load("vorarlberg"),

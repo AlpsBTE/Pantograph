@@ -306,6 +306,38 @@ class MapLayersTest {
 		assertFalse(covers(photo, new GeoPos(42.6986, 2.8956)), "Perpignan, in the rectangle around Catalonia");
 	}
 
+	/** Its photos are white around the country, and further out there are only those of a satellite. */
+	@Test
+	void portugalIsCutToTheMainland() {
+		MapLayer layer = DEFAULTS.get(MapLayers.PORTUGAL_PHOTO);
+		assertTrue(covers(layer, new GeoPos(38.7139, -9.1394)), "Lisbon");
+		assertTrue(covers(layer, new GeoPos(38.7300, -9.0500)), "the Tejo");
+		assertTrue(covers(layer, new GeoPos(41.1840, -8.7060)), "the harbour of Leixões");
+		assertTrue(covers(layer, new GeoPos(39.4152, -9.5090)), "Berlenga");
+		assertTrue(covers(layer, new GeoPos(38.8810, -7.1630)), "Elvas");
+		assertFalse(covers(layer, new GeoPos(38.8794, -6.9707)), "Badajoz");
+		assertFalse(covers(layer, new GeoPos(42.0470, -8.6440)), "Tui");
+		assertFalse(covers(layer, new GeoPos(32.6496, -16.9086)), "Funchal");
+		for (TileSource source : layer.sources()) {
+			assertFalse(source.covers(tileAt(13, 39.0, -9.8)), "the sea");
+		}
+		for (int zoom = 5; zoom <= 19; zoom++) {
+			TileKey lisbon = tileAt(zoom, 38.7139, -9.1394);
+			assertEquals(List.of(zoom < 14 ? "ortos.dgterritorio.gov.pt" : "cartografia.dgterritorio.gov.pt"),
+					layer.sources().stream().filter(source -> source.covers(lisbon)).map(source -> source.uri(lisbon).getHost()).toList(), "zoom " + zoom);
+		}
+	}
+
+	@Test
+	void madeiraIsALayerOfItsOwn() {
+		MapLayer layer = DEFAULTS.get(MapLayers.MADEIRA_PHOTO);
+		assertTrue(covers(layer, new GeoPos(32.6496, -16.9086)), "Funchal");
+		assertTrue(covers(layer, new GeoPos(33.0600, -16.3360)), "Porto Santo");
+		assertTrue(covers(layer, new GeoPos(32.5200, -16.5100)), "the Desertas");
+		assertFalse(covers(layer, new GeoPos(38.7139, -9.1394)), "Lisbon");
+		assertFalse(covers(layer, new GeoPos(37.7412, -25.6756)), "the Azores");
+	}
+
 	/** A tile of the whole world goes through every line. */
 	@Test
 	void outlinesHaveNoEmptyLines() {

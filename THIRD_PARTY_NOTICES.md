@@ -100,6 +100,11 @@ screen always shows the credit of every source on screen.
 - **Ortofoto (5–10 cm) of Spain**: © [Institut Cartogràfic i Geològic de Catalunya](https://www.icgc.cat) (ICGC) and
   © Ayuntamiento de Madrid, both licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); Eusko Jaurlaritza /
   Gobierno Vasco. [geoEuskadi](https://www.geo.euskadi.eus), free to use if the source is named.
+- **Ortofoto 2025 of Portugal**: Fonte: [Direção-Geral do Território](https://www.dgterritorio.gov.pt) (DGT), licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Far out, it is a satellite image: Fonte: Direção-Geral do
+  Território (DGT), © Airbus DS (2023), which its metadata lets anyone view without restrictions.
+- **Ortofoto 2023 of Madeira**: [Direção Regional do Ordenamento do Território](https://www.madeira.gov.pt/drote/) (DROTe), free
+  to use without conditions.
 - **BEV Kataster (land use)**: © BEV, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Amtliche Vermessung (geodienste.ch)**: © Amtliche Vermessung Schweiz / FL, subject to the
   [terms of geodienste.ch](https://geodienste.ch/terms-of-use) (desktop applications count as fair use) and to those of
@@ -130,6 +135,8 @@ The mod jar contains simplified outlines that the countries' layers are cut to:
   moved outwards a little too, more along the coast.
 - Spain, derived from the Base de Datos de Divisiones Administrativas de España
   ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ign.es). It is moved outwards in the same way.
+- Mainland Portugal, derived from the Carta Administrativa Oficial de Portugal 2025 (Fonte: Direção-Geral do Território (DGT),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). It is moved outwards in the same way, as far as the photos go.
 
 ## Outlines of states, cantons and cities
 

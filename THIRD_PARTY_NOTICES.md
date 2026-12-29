@@ -85,6 +85,16 @@ screen always shows the credit of every source on screen.
 - **Orthophoto, Plan IGN and Cadastre of France**: © [IGN](https://www.ign.fr), the sharper photos with its
   partners of the PCRS, the cadastre with the Direction générale des Finances publiques (DGFiP),
   [Licence Ouverte 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/).
+- **Ortofoto AGEA of Italy**: © [AGEA](https://geoportale.agea.gov.it) – Agenzia per le Erogazioni in Agricoltura, licensed
+  under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **IGM map of Italy**: © [Istituto Geografico Militare](https://igmi.esercito.difesa.it/servizi/dati-di-elevato-valore/),
+  licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Catasto of Italy and San Marino**: © Agenzia delle Entrate – Cartografia catastale, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (its name, which the server writes into the images, is cut off
+  and shown with the credits instead); South Tyrol from the Provincia autonoma di Bolzano – Alto Adige
+  ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)); San Marino from its
+  [Ufficio Tecnico del Catasto e Cartografia](https://mappeonline.pa.sm), which states no terms.
+- **Ortofoto 2026 of San Marino**: © Repubblica di San Marino, Ufficio Tecnico del Catasto e Cartografia, which states no terms.
 - **BEV Kataster (land use)**: © BEV, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Amtliche Vermessung (geodienste.ch)**: © Amtliche Vermessung Schweiz / FL, subject to the
   [terms of geodienste.ch](https://geodienste.ch/terms-of-use) (desktop applications count as fair use) and to those of
@@ -107,6 +117,8 @@ screen always shows the credit of every source on screen.
 The mod jar contains simplified outlines that the countries' layers are cut to:
 
 - Switzerland and Liechtenstein, made from swissBOUNDARIES3D (© swisstopo, same terms as above).
+- Italy, its regions and San Marino, made from the Confini delle unità amministrative of 1 January 2026
+  ([ISTAT](https://www.istat.it), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). At sea, they are moved outwards.
 - Poland, made from the Państwowy Rejestr Granic (GUGiK, same terms as above). It is moved outwards a little, as the photos
   go further.
 - France, made from ADMIN EXPRESS COG 2026 (© IGN, Licence Ouverte 2.0), with Monaco from the country borders below. It is

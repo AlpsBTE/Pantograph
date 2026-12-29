@@ -111,7 +111,7 @@ public final class TileFetcher {
 		}
 		if (status == 200) {
 			this.succeeded();
-			byte[] body = response.body();
+			byte[] body = this.source.withoutStamp(response.body());
 			if (contentType(body) == null) {
 				return new Result(null, TileDownloader.Failure.UNUSABLE);
 			}

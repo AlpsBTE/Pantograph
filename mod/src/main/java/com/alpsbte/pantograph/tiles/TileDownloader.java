@@ -268,7 +268,7 @@ public final class TileDownloader implements AutoCloseable {
 		if (status == 200) {
 			this.consecutiveFailures.set(0);
 			this.downloads.incrementAndGet();
-			byte[] body = response.body();
+			byte[] body = this.source.withoutStamp(response.body());
 			NativeImage image = decode(key, body);
 			if (image == null) {
 				this.failUnlessCached(key, cached, Failure.UNUSABLE);

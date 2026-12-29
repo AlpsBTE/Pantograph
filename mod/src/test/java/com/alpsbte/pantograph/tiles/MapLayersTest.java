@@ -2,6 +2,7 @@ package com.alpsbte.pantograph.tiles;
 
 import static java.util.Map.entry;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -9,9 +10,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.alpsbte.pantograph.config.PantographConfig;
 import com.alpsbte.pantograph.projection.GeoPos;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 
 class MapLayersTest {
@@ -35,6 +41,23 @@ class MapLayersTest {
 				.filter(source -> source.contains(place) && source.covers(TileKey.at(place, zoom))).toList();
 		assertEquals(1, sources.size(), () -> place.format() + " at zoom " + zoom + ": " + sources);
 		return sources.getFirst();
+	}
+
+	/** Each place is shown by the one source that has a text in its URL. */
+	private static void assertSources(MapLayer layer, Map<GeoPos, String> places, int zoom) {
+		places.forEach((place, url) -> {
+			TileSource source = sourceShown(layer, place, zoom);
+			assertTrue(source.urlTemplate().contains(url), url + ": " + source);
+			assertEquals(source, layer.sourcesAt(place).getFirst());
+		});
+	}
+
+	/** Everywhere in an area there is exactly one source. */
+	private static void assertFitTogether(MapLayer layer, GeoBounds area) {
+		Random random = new Random(1);
+		for (int i = 0; i < 5000; i++) {
+			sourceShown(layer, new GeoPos(random.nextDouble(area.minLat(), area.maxLat()), random.nextDouble(area.minLon(), area.maxLon())), 16);
+		}
 	}
 
 	@Test
@@ -119,12 +142,8 @@ class MapLayersTest {
 				entry(new GeoPos(52.1316, 11.6399), "sachsen-anhalt.de"),
 				entry(new GeoPos(54.3233, 10.1394), "gdi-sh.de"),
 				entry(new GeoPos(50.9787, 11.0328), "geoportal-th.de"));
-		places.forEach((place, host) -> {
-			TileSource source = sourceShown(germany, place, 16);
-			assertTrue(source.uri(TileKey.at(place, 16)).getHost().endsWith(host), host + ": " + source);
-			assertEquals(source, germany.sourcesAt(place).getFirst());
-			sourceShown(germany, place, 6);
-		});
+		assertSources(germany, places, 16);
+		places.keySet().forEach(place -> sourceShown(germany, place, 6));
 		assertFalse(covers(germany, new GeoPos(47.8095, 13.0550)), "Salzburg");
 		assertFalse(covers(germany, new GeoPos(48.5734, 7.7521)), "Strasbourg");
 	}
@@ -132,11 +151,7 @@ class MapLayersTest {
 	/** They are cut along the same lines: in the middle of the country every place has the imagery of one state. */
 	@Test
 	void germanStatesFitTogether() {
-		MapLayer germany = DEFAULTS.get(MapLayers.GERMANY_PHOTO);
-		Random random = new Random(1);
-		for (int i = 0; i < 5000; i++) {
-			sourceShown(germany, new GeoPos(49.5 + random.nextDouble() * 3.8, 8 + random.nextDouble() * 3.5), 16);
-		}
+		assertFitTogether(DEFAULTS.get(MapLayers.GERMANY_PHOTO), new GeoBounds(49.5, 8, 53.3, 11.5));
 	}
 
 	/** Around the country the photos are black, and its cadastre is only there up close. */
@@ -154,6 +169,79 @@ class MapLayersTest {
 		assertTrue(source(MapLayers.POLAND_PHOTO).covers(tileAt(5, 52.2319, 21.0067)));
 		assertFalse(source(MapLayers.POLISH_CADASTRE).covers(tileAt(16, 52.2319, 21.0067)));
 		assertTrue(source(MapLayers.POLISH_CADASTRE).covers(tileAt(17, 52.2319, 21.0067)));
+	}
+
+	/** Each region has the photos of the year it was flown over, and none are missing in between. */
+	@Test
+	void italyIsMadeOfThreeYears() {
+		MapLayer photo = DEFAULTS.get(MapLayers.ITALY_PHOTO);
+		assertSources(photo, Map.ofEntries(
+				entry(new GeoPos(43.7731, 11.2560), "2022"),
+				entry(new GeoPos(38.1157, 13.3615), "2022"),
+				entry(new GeoPos(39.2150, 9.1100), "2022"),
+				entry(new GeoPos(35.5020, 12.6090), "2022"),
+				entry(new GeoPos(41.8902, 12.4922), "2023"),
+				entry(new GeoPos(41.9022, 12.4539), "2023"),
+				entry(new GeoPos(43.9360, 12.4470), "2023"),
+				entry(new GeoPos(46.4983, 11.3548), "2023"),
+				entry(new GeoPos(40.6404, 15.8056), "2023"),
+				entry(new GeoPos(45.4642, 9.1900), "2024"),
+				entry(new GeoPos(45.9680, 8.9710), "2024"),
+				entry(new GeoPos(38.9098, 16.5877), "2024")), 16);
+		assertFitTogether(photo, new GeoBounds(42.2, 11.8, 43.4, 13.4));
+	}
+
+	@Test
+	void italyIsCutToTheCountry() {
+		for (String id : List.of(MapLayers.ITALY_PHOTO, MapLayers.IGM_MAP)) {
+			MapLayer layer = DEFAULTS.get(id);
+			assertTrue(covers(layer, new GeoPos(41.9022, 12.4539)), id + ": the Vatican");
+			assertTrue(covers(layer, new GeoPos(43.9360, 12.4470)), id + ": San Marino");
+			assertTrue(covers(layer, new GeoPos(45.9680, 8.9710)), id + ": Campione");
+			assertFalse(covers(layer, new GeoPos(46.0037, 8.9511)), id + ": Lugano");
+			assertFalse(covers(layer, new GeoPos(45.8330, 9.0310)), id + ": Chiasso");
+			assertFalse(covers(layer, new GeoPos(47.2692, 11.4041)), id + ": Innsbruck");
+			assertFalse(covers(layer, new GeoPos(43.7745, 7.4975)), id + ": Menton");
+			assertFalse(covers(layer, new GeoPos(45.5480, 13.7300)), id + ": Koper");
+		}
+	}
+
+	/** South Tyrol and San Marino have cadastres of their own, and Trentino's can't be shown. */
+	@Test
+	void italianCadastre() {
+		MapLayer cadastre = DEFAULTS.get(MapLayers.ITALIAN_CADASTRE);
+		assertSources(cadastre, Map.of(
+				new GeoPos(41.8902, 12.4922), "agenziaentrate.gov.it",
+				new GeoPos(46.4983, 11.3548), "civis.bz.it",
+				new GeoPos(43.9360, 12.4470), "mappeonline.pa.sm"), 17);
+		assertFalse(covers(cadastre, new GeoPos(46.0697, 11.1211)), "Trento");
+		assertTrue(cadastre.sources().stream().noneMatch(source -> source.covers(tileAt(15, 41.8902, 12.4922))));
+
+		TileSource sanMarino = source(MapLayers.SAN_MARINO_PHOTO);
+		assertTrue(sanMarino.covers(tileAt(16, 43.9360, 12.4470)));
+		assertFalse(sanMarino.contains(new GeoPos(44.0678, 12.5695)), "Rimini");
+	}
+
+	/** For a server that only has degrees and writes its name below: asked for more to the south, which is cut off again. */
+	@Test
+	void stampBelowTheTile() throws IOException {
+		TileKey vienna = new TileKey(16, 35748, 22724);
+		TileSource source = TileSource.of("https://example.org/?BBOX={latlon}&HEIGHT={height}", 19, "");
+		assertEquals("https://example.org/?BBOX=48.206371336,16.369628906,48.210032122,16.375122070&HEIGHT=256", source.uri(vienna).toString());
+		TileSource stamped = source.withStampHeight(128);
+		assertEquals("https://example.org/?BBOX=48.204540845,16.369628906,48.210032122,16.375122070&HEIGHT=384", stamped.uri(vienna).toString());
+		assertEquals("https://example.org/1822258.754,6140950.852,1822870.251,6141868.097",
+				TileSource.of("https://example.org/{bbox}", 19, "").withStampHeight(128).uri(vienna).toString());
+
+		BufferedImage image = new BufferedImage(256, 384, BufferedImage.TYPE_INT_ARGB);
+		image.setRGB(10, 255, 0xFF102030);
+		image.setRGB(10, 256, 0xFFFF0000);
+		ByteArrayOutputStream png = new ByteArrayOutputStream();
+		ImageIO.write(image, "png", png);
+		assertArrayEquals(png.toByteArray(), source.withoutStamp(png.toByteArray()));
+		BufferedImage tile = ImageIO.read(new ByteArrayInputStream(stamped.withoutStamp(png.toByteArray())));
+		assertEquals(256, tile.getHeight());
+		assertEquals(0xFF102030, tile.getRGB(10, 255));
 	}
 
 	/** Its photos are of the whole world when zoomed out, and white around the country up close. */

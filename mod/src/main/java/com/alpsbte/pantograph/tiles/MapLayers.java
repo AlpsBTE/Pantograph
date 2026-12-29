@@ -22,6 +22,7 @@ public final class MapLayers {
 	public static final String BASEMAP_DE_MAP = "basemap-de-map";
 	public static final String SWISSTOPO_MAP = "swisstopo-map";
 	public static final String FRANCE_MAP = "plan-ign";
+	public static final String IGM_MAP = "igm-carta";
 	public static final String SENTINEL_2 = "sentinel-2-cloudless";
 	public static final String BASEMAP_AT = "basemap-at-orthofoto";
 	public static final String SWISSTOPO = "swisstopo-swissimage";
@@ -30,10 +31,13 @@ public final class MapLayers {
 	public static final String POLAND_PHOTO_DETAILED = "polska-ortofotomapa-wysoka-rozdzielczosc";
 	public static final String FRANCE_PHOTO = "france-orthophoto";
 	public static final String FRANCE_PHOTO_DETAILED = "france-orthophoto-tres-haute-resolution";
+	public static final String ITALY_PHOTO = "agea-ortofoto";
+	public static final String SAN_MARINO_PHOTO = "san-marino-ortofoto";
 	public static final String BEV_CADASTRE = "bev-kataster";
 	public static final String SWISS_CADASTRE = "geodienste-amtliche-vermessung";
 	public static final String POLISH_CADASTRE = "polska-ewidencja-gruntow";
 	public static final String FRENCH_CADASTRE = "france-cadastre";
+	public static final String ITALIAN_CADASTRE = "italia-catasto";
 	public static final String VIENNA_MAP = "wien-grundkarte";
 	public static final String VORARLBERG = "vorarlberg-orthofoto-2025";
 	public static final String ZURICH_SUMMER_2024 = "zuerich-orthofoto-sommer-2024";
@@ -66,6 +70,8 @@ public final class MapLayers {
 	/** With Monaco and the overseas departments and islands, but without those in the Pacific. */
 	private static final Outline FRENCH_OUTLINE = Outline.load("france");
 	private static final GeoBounds METROPOLITAN_FRANCE = new GeoBounds(41.3, -5.2, 51.1, 9.6);
+
+	private static final Outline SAN_MARINO_OUTLINE = Outline.load("san-marino");
 
 	private static final TileSource BAVARIA = germanState("bavaria",
 			"https://geoservices.bayern.de/od/wms/dop/v1/dop20?LAYERS=by_dop20c" + WMS_PHOTO, 19,
@@ -135,6 +141,10 @@ public final class MapLayers {
 			// Plan IGN, Licence Ouverte. White around the country.
 			new MapLayer(FRANCE_MAP, "Plan IGN", "", LayerCategory.MAP, LayerPlace.of("FR", "MC"),
 					ign("tms/1.0.0/GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2/{z}/{x}/{y}.png", 19, "© IGN – Plan IGN")),
+			// Of the Istituto Geografico Militare, CC BY 4.0. White further out than zoom 6, and around the country up close.
+			new MapLayer(IGM_MAP, "IGM", "", LayerCategory.MAP, LayerPlace.of("IT", "SM", "VA"),
+					TileSource.of("https://igmi.esercito.difesa.it/porta-magna/wmts/xyz/?iz={z}&ix={x}&iy={y}&key=4243", 16,
+							"© Istituto Geografico Militare").withShortAttribution("© IGM").withMinZoom(6).withOutline(Outline.load("italy/country"))),
 			// Land use of the Austrian cadastre, without the parcel numbers, CC BY 4.0. A WMS: empty below zoom 14.
 			new MapLayer(BEV_CADASTRE, "BEV Kataster", "", LayerCategory.MAP, LayerPlace.of("AT"),
 					TileSource.of("https://data.bev.gv.at/geoserver/BEVdataKAT/wms?LAYERS=DKM_NFL" + WMS_TILE, 20,
@@ -155,6 +165,19 @@ public final class MapLayers {
 			// Parcels with their numbers, and buildings, of the French cadastre. Only sections below zoom 16, no buildings below 17.
 			new MapLayer(FRENCH_CADASTRE, "Cadastre", "", LayerCategory.MAP, LayerPlace.of("FR"),
 					ign("tms/1.0.0/CADASTRALPARCELS.PARCELLAIRE_EXPRESS/{z}/{x}/{y}.png", 19, "© IGN, DGFiP – Parcellaire Express (PCI)").withMinZoom(16)),
+			// Parcels and buildings, without their numbers. Italy's own has neither Trentino, which only has downloads, nor South Tyrol.
+			new MapLayer(ITALIAN_CADASTRE, "Catasto", "", LayerCategory.MAP, LayerPlace.of("IT", "SM"), List.of(
+					TileSource.of("https://wms.cartografia.agenziaentrate.gov.it/inspire/wms/ows01.php?LAYERS=CP.CadastralParcel,fabbricati,strade,acque"
+									+ "&SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&CRS=EPSG:6706&BBOX={latlon}&WIDTH=256&HEIGHT={height}"
+									+ "&FORMAT=image/png&TRANSPARENT=TRUE", 20,
+							"© Agenzia delle Entrate – Cartografia catastale").withShortAttribution("© Agenzia delle Entrate").withStampHeight(28)
+							.withMinZoom(17).withOutline(Outline.load("italy/without-trentino-south-tyrol")),
+					TileSource.of("https://geoservices5.civis.bz.it/geoserver/ows?LAYERS=p_bz-Cadastre:ParcelsPolygons"
+									+ WMS_TILE.replace("STYLES=", "STYLES=ParcelsPolygons-Web-NoLabel"), 20,
+							"Provincia autonoma di Bolzano – Alto Adige / Autonome Provinz Bozen – Südtirol").withShortAttribution("Provincia di Bolzano")
+							.withMinZoom(16).withOutline(Outline.load("italy/south-tyrol")),
+					sanMarino("arcgis/rest/services/Cartografia/catasto_GR", "&format=png32&transparent=true&layers=show:6,9,10,11,16,17,18")
+							.withMinZoom(16))),
 			// Vienna's city map (Flächen-Mehrzweckkarte), CC BY 4.0. Outside the city it is only roughly coloured in, which
 			// would cover the layers below.
 			new MapLayer(VIENNA_MAP, "Stadtplan Grundkarte", "", LayerCategory.MAP, new LayerPlace(List.of("AT"), "Vienna", false),
@@ -191,6 +214,12 @@ public final class MapLayers {
 			new MapLayer(FRANCE_PHOTO_DETAILED, "Orthophoto", "5–10 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("FR"), List.of(
 					ignDetailed("wms-r/wms?LAYERS=PCRS.LAMB93" + WMS + "&FORMAT=image/png", "© IGN et partenaires – PCRS"),
 					ignDetailed("tms/1.0.0/THR.ORTHOIMAGERY.ORTHOPHOTOS/{z}/{x}/{y}.jpeg", "© IGN – BD ORTHO"))),
+			// Three years' flights over different regions, CC BY 4.0. In Basilicata only up to zoom 16.
+			new MapLayer(ITALY_PHOTO, "Ortofoto AGEA", "40 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("IT", "SM", "VA"),
+					List.of(italianPhotos(2022), italianPhotos(2023), italianPhotos(2024))),
+			// Layer 0 is a pale band around the country.
+			new MapLayer(SAN_MARINO_PHOTO, "Ortofoto 2026", "10 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("SM"),
+					sanMarino("arcgis2/rest/services/Basemaps/Ortofoto_2026_WGS", "&format=jpg&layers=show:1").withMinZoom(9)),
 			// Of states, cantons and cities, where they are better than their country's. The names are short, so that the
 			// sidebar has room for the year.
 			regionalPhoto(VORARLBERG, "Orthofoto 2025", "10 cm", "AT", "Vorarlberg", Outline.load("vorarlberg"),
@@ -239,6 +268,20 @@ public final class MapLayers {
 
 	private static TileSource ignDetailed(String path, String attribution) {
 		return ign(path, 21, attribution).withWhiteAsNoData(true).withMinZoom(6).withBounds(METROPOLITAN_FRANCE);
+	}
+
+	private static TileSource italianPhotos(int year) {
+		return TileSource.of("https://geoportale.agea.gov.it/image/rest/services/AgEA/Ortofoto_AgEA_" + year + "/ImageServer/tile/{z}/{y}/{x}", 18,
+				"© AGEA – Agenzia per le Erogazioni in Agricoltura").withShortAttribution("© AGEA").withMinZoom(5)
+				.withOutline(Outline.load("italy/photos-" + year));
+	}
+
+	/** One of the land registry's ArcGIS services. */
+	private static TileSource sanMarino(String service, String options) {
+		return TileSource.of("https://mappeonline.pa.sm/" + service
+						+ "/MapServer/export?bbox={bbox}&bboxSR=3857&imageSR=3857&size=256,256&dpi=96&f=image" + options, 20,
+				"© Repubblica di San Marino, Ufficio Tecnico del Catasto e Cartografia").withShortAttribution("© UTCC San Marino")
+				.withOutline(SAN_MARINO_OUTLINE);
 	}
 
 	private static MapLayer zurichPhoto(String id, String name, String description, String layer, int maxZoom) {

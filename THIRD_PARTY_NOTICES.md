@@ -95,6 +95,11 @@ screen always shows the credit of every source on screen.
   ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)); San Marino from its
   [Ufficio Tecnico del Catasto e Cartografia](https://mappeonline.pa.sm), which states no terms.
 - **Ortofoto 2026 of San Marino**: © Repubblica di San Marino, Ufficio Tecnico del Catasto e Cartografia, which states no terms.
+- **IGN Base and Ortofoto PNOA of Spain**: Mapa Base de España and PNOA máxima actualidad, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) by [scne.es](https://www.scne.es) (Sistema Cartográfico Nacional).
+- **Ortofoto (5–10 cm) of Spain**: © [Institut Cartogràfic i Geològic de Catalunya](https://www.icgc.cat) (ICGC) and
+  © Ayuntamiento de Madrid, both licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); Eusko Jaurlaritza /
+  Gobierno Vasco. [geoEuskadi](https://www.geo.euskadi.eus), free to use if the source is named.
 - **BEV Kataster (land use)**: © BEV, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Amtliche Vermessung (geodienste.ch)**: © Amtliche Vermessung Schweiz / FL, subject to the
   [terms of geodienste.ch](https://geodienste.ch/terms-of-use) (desktop applications count as fair use) and to those of
@@ -123,6 +128,8 @@ The mod jar contains simplified outlines that the countries' layers are cut to:
   go further.
 - France, made from ADMIN EXPRESS COG 2026 (© IGN, Licence Ouverte 2.0), with Monaco from the country borders below. It is
   moved outwards a little too, more along the coast.
+- Spain, derived from the Base de Datos de Divisiones Administrativas de España
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ign.es). It is moved outwards in the same way.
 
 ## Outlines of states, cantons and cities
 
@@ -132,6 +139,7 @@ The mod jar contains simplified outlines that the regional layers are cut to:
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 - The cantons of Zurich (without a part of the lake that has no photos), Basel-Stadt and Lucerne, and the city of
   Bern, made from swissBOUNDARIES3D (© swisstopo, same terms as above).
+- Madrid, derived from the same data as Spain and from the city's orthophoto (© Ayuntamiento de Madrid): only where that is new.
 - The German states, made from the Verwaltungsgebiete 1:25 000 (© [BKG](https://www.bkg.bund.de) (2026)
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
   [data sources](https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_vg25.pdf)). They are moved a

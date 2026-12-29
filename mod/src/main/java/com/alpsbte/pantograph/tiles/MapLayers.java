@@ -23,6 +23,7 @@ public final class MapLayers {
 	public static final String SWISSTOPO_MAP = "swisstopo-map";
 	public static final String FRANCE_MAP = "plan-ign";
 	public static final String IGM_MAP = "igm-carta";
+	public static final String SPAIN_MAP = "ign-mapa-base";
 	public static final String SENTINEL_2 = "sentinel-2-cloudless";
 	public static final String BASEMAP_AT = "basemap-at-orthofoto";
 	public static final String SWISSTOPO = "swisstopo-swissimage";
@@ -33,6 +34,8 @@ public final class MapLayers {
 	public static final String FRANCE_PHOTO_DETAILED = "france-orthophoto-tres-haute-resolution";
 	public static final String ITALY_PHOTO = "agea-ortofoto";
 	public static final String SAN_MARINO_PHOTO = "san-marino-ortofoto";
+	public static final String SPAIN_PHOTO = "pnoa-ortofoto";
+	public static final String SPAIN_PHOTO_DETAILED = "espana-ortofoto-alta-resolucion";
 	public static final String BEV_CADASTRE = "bev-kataster";
 	public static final String SWISS_CADASTRE = "geodienste-amtliche-vermessung";
 	public static final String POLISH_CADASTRE = "polska-ewidencja-gruntow";
@@ -72,6 +75,8 @@ public final class MapLayers {
 	private static final GeoBounds METROPOLITAN_FRANCE = new GeoBounds(41.3, -5.2, 51.1, 9.6);
 
 	private static final Outline SAN_MARINO_OUTLINE = Outline.load("san-marino");
+	/** With the islands, Ceuta and Melilla, but without the islets off Morocco, most of which have no photos. */
+	private static final Outline SPANISH_OUTLINE = Outline.load("spain/country");
 
 	private static final TileSource BAVARIA = germanState("bavaria",
 			"https://geoservices.bayern.de/od/wms/dop/v1/dop20?LAYERS=by_dop20c" + WMS_PHOTO, 19,
@@ -145,6 +150,9 @@ public final class MapLayers {
 			new MapLayer(IGM_MAP, "IGM", "", LayerCategory.MAP, LayerPlace.of("IT", "SM", "VA"),
 					TileSource.of("https://igmi.esercito.difesa.it/porta-magna/wmts/xyz/?iz={z}&ix={x}&iy={y}&key=4243", 16,
 							"© Istituto Geografico Militare").withShortAttribution("© IGM").withMinZoom(6).withOutline(Outline.load("italy/country"))),
+			// Mapa Base of the Instituto Geográfico Nacional, CC BY 4.0. Grey or white around the country.
+			new MapLayer(SPAIN_MAP, "IGN Base", "", LayerCategory.MAP, LayerPlace.of("ES"),
+					spanish("ign-base", "IGNBaseTodo", "Mapa Base de España CC BY 4.0 scne.es")),
 			// Land use of the Austrian cadastre, without the parcel numbers, CC BY 4.0. A WMS: empty below zoom 14.
 			new MapLayer(BEV_CADASTRE, "BEV Kataster", "", LayerCategory.MAP, LayerPlace.of("AT"),
 					TileSource.of("https://data.bev.gv.at/geoserver/BEVdataKAT/wms?LAYERS=DKM_NFL" + WMS_TILE, 20,
@@ -220,6 +228,21 @@ public final class MapLayers {
 			// Layer 0 is a pale band around the country.
 			new MapLayer(SAN_MARINO_PHOTO, "Ortofoto 2026", "10 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("SM"),
 					sanMarino("arcgis2/rest/services/Basemaps/Ortofoto_2026_WGS", "&format=jpg&layers=show:1").withMinZoom(9)),
+			// Always the newest photos there are, CC BY 4.0. Up to zoom 12, and around the country, it is a satellite image.
+			new MapLayer(SPAIN_PHOTO, "Ortofoto PNOA", "15–25 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("ES"),
+					spanish("pnoa-ma", "OI.OrthoimageCoverage", "PNOA CC BY 4.0 scne.es")),
+			// The sharpest ones instead, even if they are older, and only where there are any: of towns in Catalonia and the
+			// Basque Country, and of Madrid, where its outline leaves out the older and coarser photos around it.
+			new MapLayer(SPAIN_PHOTO_DETAILED, "Ortofoto", "5–10 cm", LayerCategory.ORTHOPHOTO, LayerPlace.of("ES"), List.of(
+					TileSource.of("https://geoserveis.icgc.cat/servei/catalunya/orto-local/wms?LAYERS=orto-local-rgb-vigents" + WMS_TILE, 21,
+							"© Institut Cartogràfic i Geològic de Catalunya (ICGC) CC BY 4.0").withShortAttribution("© ICGC")
+							.withMinZoom(6).withOutline(SPANISH_OUTLINE).withBounds(new GeoBounds(40.5, 0.1, 42.9, 3.4)),
+					TileSource.of("https://www.geo.euskadi.eus/WMS_ORTOARGAZKIAK?LAYERS=ORTO_VERDADERA_URBANA_2026" + WMS_TILE, 21,
+							"Eusko Jaurlaritza / Gobierno Vasco. geoEuskadi").withShortAttribution("geoEuskadi")
+							.withMinZoom(6).withOutline(SPANISH_OUTLINE).withBounds(new GeoBounds(42.4, -3.5, 43.5, -1.7)),
+					TileSource.of("https://servpub.madrid.es/georaster/ORTOFOTOS/ORTOFOTO_MADRID/ows?LAYERS=ORTOFOTO_MADRID" + WMS_PHOTO, 21,
+							"© Ayuntamiento de Madrid CC BY 4.0").withShortAttribution("© Ayto. de Madrid")
+							.withMinZoom(6).withOutline(Outline.load("spain/madrid")))),
 			// Of states, cantons and cities, where they are better than their country's. The names are short, so that the
 			// sidebar has room for the year.
 			regionalPhoto(VORARLBERG, "Orthofoto 2025", "10 cm", "AT", "Vorarlberg", Outline.load("vorarlberg"),
@@ -282,6 +305,12 @@ public final class MapLayers {
 						+ "/MapServer/export?bbox={bbox}&bboxSR=3857&imageSR=3857&size=256,256&dpi=96&f=image" + options, 20,
 				"© Repubblica di San Marino, Ufficio Tecnico del Catasto e Cartografia").withShortAttribution("© UTCC San Marino")
 				.withOutline(SAN_MARINO_OUTLINE);
+	}
+
+	private static TileSource spanish(String service, String layer, String attribution) {
+		return TileSource.of("https://www.ign.es/wmts/" + service + "?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=" + layer
+						+ "&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILECOL={x}&TILEROW={y}", 20, attribution)
+				.withShortAttribution("scne.es").withOutline(SPANISH_OUTLINE);
 	}
 
 	private static MapLayer zurichPhoto(String id, String name, String description, String layer, int maxZoom) {

@@ -271,6 +271,41 @@ class MapLayersTest {
 		}
 	}
 
+	/** Around the country the photos are a coarse satellite image, and the map is grey. */
+	@Test
+	void spainIsCutToTheCountry() {
+		for (String id : List.of(MapLayers.SPAIN_MAP, MapLayers.SPAIN_PHOTO)) {
+			MapLayer layer = DEFAULTS.get(id);
+			assertTrue(covers(layer, new GeoPos(40.4168, -3.7038)), id + ": Madrid");
+			assertTrue(covers(layer, new GeoPos(39.5696, 2.6502)), id + ": Palma");
+			assertTrue(covers(layer, new GeoPos(28.4636, -16.2518)), id + ": Tenerife");
+			assertTrue(covers(layer, new GeoPos(35.8951, -5.3158)), id + ": the harbour of Ceuta");
+			assertTrue(covers(layer, new GeoPos(35.2923, -2.9381)), id + ": Melilla");
+			assertTrue(covers(layer, new GeoPos(42.4640, 1.9800)), id + ": Llívia");
+			assertTrue(covers(layer, new GeoPos(37.7300, -0.7800)), id + ": the Mar Menor");
+			assertFalse(covers(layer, new GeoPos(36.1400, -5.3500)), id + ": Gibraltar");
+			assertFalse(covers(layer, new GeoPos(42.5063, 1.5218)), id + ": Andorra");
+			assertFalse(covers(layer, new GeoPos(38.8810, -7.1630)), id + ": Elvas");
+			assertFalse(covers(layer, new GeoPos(43.3590, -1.7740)), id + ": Hendaye");
+			assertFalse(source(id).covers(tileAt(16, 39.0, 0.7)), id + ": the sea");
+		}
+	}
+
+	/** Madrid's are older and coarser outside the city, and in the forest of El Pardo. */
+	@Test
+	void detailedPhotosOfSpain() {
+		MapLayer photo = DEFAULTS.get(MapLayers.SPAIN_PHOTO_DETAILED);
+		assertSources(photo, Map.of(
+				new GeoPos(41.3870, 2.1700), "icgc.cat",
+				new GeoPos(43.2630, -2.9350), "euskadi.eus",
+				new GeoPos(40.4168, -3.7038), "madrid.es",
+				new GeoPos(40.5205, -3.7750), "madrid.es",
+				new GeoPos(40.5300, -3.5750), "madrid.es"), 18);
+		assertFalse(covers(photo, new GeoPos(40.5300, -3.8200)), "the forest of El Pardo");
+		assertFalse(covers(photo, new GeoPos(40.4350, -3.8130)), "Pozuelo");
+		assertFalse(covers(photo, new GeoPos(42.6986, 2.8956)), "Perpignan, in the rectangle around Catalonia");
+	}
+
 	/** A tile of the whole world goes through every line. */
 	@Test
 	void outlinesHaveNoEmptyLines() {
